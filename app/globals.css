@@ -1,26 +1,55 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+@theme {
+  --color-oxford: #002147;
+  --color-deep-sky: #00BFFE;
+  --color-light-sky: #87CEFA;
+  --color-cream: #FFF8E7;
+  --color-soft-white: #F5F9FF;
+  --color-ink: #001833;
+  --color-text: #334155;
+  --color-muted: #64748B;
+  --color-line: #E2ECF4;
+  --color-success: #10B981;
+  --color-warning: #F59E0B;
+  --color-danger: #EF4444;
+  --font-heading: "Poppins", sans-serif;
+  --font-body: "Inter", sans-serif;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  * { 
+    box-sizing: border-box; 
+  }
+  html { 
+    scroll-behavior: smooth; 
+  }
+  body { 
+    margin: 0; 
+    font-family: var(--font-body); 
+    color: var(--color-text); 
+    background: var(--color-soft-white); 
+  }
+  h1, h2, h3, h4, h5, h6 { 
+    font-family: var(--font-heading); 
+    color: inherit; 
+    margin-top: 0; 
+  }
+  img { 
+    max-width: 100%; 
+    display: block; 
+  }
+  button { 
+    cursor: pointer; 
+    font-family: var(--font-body); 
+  }
+  input, select, textarea { 
+    font-family: var(--font-body); 
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
-}
+/* Scrollbar styling */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--color-soft-white); }
+::-webkit-scrollbar-thumb { background: var(--color-light-sky); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--color-deep-sky); }
