@@ -1,38 +1,36 @@
-# Pawfect — Pet Management System
+This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
-A full-stack serverless pet care and marketplace platform built on AWS.
+## Getting Started
 
-## Tech Stack
-
-| Layer | Technology |
-| --- | --- |
-| **Frontend** | Next.js + TypeScript, Material UI (MUI), hosted on **AWS Amplify** |
-| **Backend & API** | **AWS Lambda** (Node.js + TypeScript) via **Amazon API Gateway** |
-| **AI & Notifications** | **Amazon Bedrock** (AI Symptom Checker & Training Coach), **Amazon SES** (transactional emails) |
-| **Authentication** | **Amazon Cognito** with Role-Based Access Control (RBAC) |
-| **Database** | **Amazon DynamoDB** |
-| **File Storage** | **Amazon S3** |
-| **Infrastructure as Code** | **AWS CDK v2** + TypeScript |
-
-## Repository Structure
-
-```text
-pawfect/
-├── frontend/    # Next.js + TypeScript web application (AWS Amplify)
-├── backend/     # AWS Lambda handlers, services (Bedrock, SES, S3, Cognito), & AWS CDK v2 stacks
-├── database/    # Amazon DynamoDB table schemas, GSI definitions, and seed scripts
-├── docs/        # Architecture diagrams, API contracts, and project documentation
-└── README.md
-```
-
-## Quick Start
-
-### Frontend
+First, run the development server:
 
 ```bash
-cd frontend
-npm install
 npm run dev
+# or
+yarn dev
+# or
+pnpm dev
+# or
+bun dev
 ```
 
-See [frontend/README.md](./frontend/README.md), [backend/README.md](./backend/README.md), [database/README.md](./database/README.md), and [docs/README.md](./docs/README.md) for layer-specific setup details.
+Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+
+You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+
+This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+
+## Learn More
+
+To learn more about Next.js, take a look at the following resources:
+
+- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
+- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+
+You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+
+## Deploy on Vercel
+
+The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+
+Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.

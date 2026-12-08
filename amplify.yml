@@ -1,19 +1,25 @@
 version: 1
-applications:
-  - appRoot: frontend
-    frontend:
-      phases:
-        preBuild:
-          commands:
-            - npm ci
-        build:
-          commands:
-            - npm run build
-      artifacts:
-        baseDirectory: .next
-        files:
-          - '**/*'
-      cache:
-        paths:
-          - node_modules/**/*
-          - .next/cache/**/*
+backend:
+  phases:
+    build:
+      commands:
+        - npm install --prefix frontend --cache .npm --prefer-offline
+        - ln -sfn frontend/node_modules node_modules
+        - ./frontend/node_modules/.bin/ampx pipeline-deploy --branch $AWS_BRANCH --app-id $AWS_APP_ID
+frontend:
+  phases:
+    preBuild:
+      commands:
+        - cd frontend && npm install --cache ../.npm --prefer-offline
+    build:
+      commands:
+        - cd frontend && npm run build
+  artifacts:
+    baseDirectory: frontend/.next
+    files:
+      - '**/*'
+  cache:
+    paths:
+      - .npm/**/*
+      - frontend/node_modules/**/*
+      - frontend/.next/cache/**/*
