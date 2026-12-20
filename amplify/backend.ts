@@ -1,7 +1,7 @@
 import { defineBackend } from '@aws-amplify/backend';
 import { auth } from './auth/resource';
 import { data } from './data/resource';
-import { storage } from './storage/resource';
+import { storage, productImages } from './storage/resource';
 import { healthFn } from './booking/functions/health/resource';
 import { meFn } from './booking/functions/me/resource';
 import { ApiStack } from './api/stack';
@@ -13,6 +13,7 @@ const backend = defineBackend({
   auth,
   data,
   storage,
+  productImages,
   healthFn,
   meFn,
 });
