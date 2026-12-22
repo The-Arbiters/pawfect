@@ -32,7 +32,13 @@ export function errorResponse(err: unknown, requestId?: string): APIGatewayProxy
   }
 
   // Unknown error: log it, but never leak internals to the client.
-  console.error('Unhandled error', { requestId, err });
+  const error = err instanceof Error ? err : undefined;
+  console.error('Unhandled error', {
+    requestId: requestId ?? null,
+    name: error?.name ?? 'UnknownError',
+    message: error?.message ?? 'Non-Error thrown',
+    stack: error?.stack,
+  });
   const body: ErrorBody = {
     error: {
       code: 'INTERNAL_ERROR',

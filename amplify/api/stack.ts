@@ -1,4 +1,5 @@
-import { CorsHttpMethod, HttpApi, HttpMethod } from 'aws-cdk-lib/aws-apigatewayv2';
+import { Duration } from 'aws-cdk-lib';
+import { CorsHttpMethod, HttpApi, HttpMethod, HttpNoneAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpUserPoolAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import type { IUserPool, IUserPoolClient } from 'aws-cdk-lib/aws-cognito';
@@ -25,10 +26,21 @@ export class ApiStack extends Construct {
   constructor(scope: Construct, id: string, props: ApiStackProps) {
     super(scope, id);
 
+    this.jwtAuthorizer = new HttpUserPoolAuthorizer('CognitoAuthorizer', props.userPool, {
+      userPoolClients: [props.userPoolClient],
+    });
+
+    const allowOrigins = (process.env.CORS_ORIGINS ?? 'http://localhost:3000')
+      .split(',')
+      .map((o) => o.trim())
+      .filter(Boolean);
+
+    // Secure by default: every route requires a Cognito JWT unless it opts out explicitly.
     this.httpApi = new HttpApi(this, 'HttpApi', {
       apiName: 'pawfect-api',
+      defaultAuthorizer: this.jwtAuthorizer,
       corsPreflight: {
-        allowOrigins: ['http://localhost:3000'],
+        allowOrigins,
         allowMethods: [
           CorsHttpMethod.GET,
           CorsHttpMethod.POST,
@@ -37,12 +49,10 @@ export class ApiStack extends Construct {
           CorsHttpMethod.DELETE,
           CorsHttpMethod.OPTIONS,
         ],
-        allowHeaders: ['content-type', 'authorization'],
+        allowHeaders: ['content-type', 'authorization', 'idempotency-key', 'if-match'],
+        exposeHeaders: ['etag'],
+        maxAge: Duration.hours(1),
       },
-    });
-
-    this.jwtAuthorizer = new HttpUserPoolAuthorizer('CognitoAuthorizer', props.userPool, {
-      userPoolClients: [props.userPoolClient],
     });
 
     const healthFn = LambdaFunction.fromFunctionAttributes(this, 'HealthFnRef', {
@@ -60,14 +70,14 @@ export class ApiStack extends Construct {
       path: '/v1/health',
       methods: [HttpMethod.GET],
       integration: new HttpLambdaIntegration('HealthIntegration', healthFn),
+      authorizer: new HttpNoneAuthorizer(),
     });
 
-    // Protected verification route (requires valid Cognito JWT)
+    // Protected verification route (default JWT authorizer)
     this.httpApi.addRoutes({
       path: '/v1/me/ping',
       methods: [HttpMethod.GET],
       integration: new HttpLambdaIntegration('MePingIntegration', meFn),
-      authorizer: this.jwtAuthorizer,
     });
   }
 }
