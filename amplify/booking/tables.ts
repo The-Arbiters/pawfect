@@ -7,6 +7,19 @@ import {
   Table,
 } from 'aws-cdk-lib/aws-dynamodb';
 
+// Single source of truth for GSI names used by infra and repositories.
+export const GSI = {
+  PROVIDERS_DISCOVERY: 'GSI-Discovery',
+  PROVIDERS_BY_USER: 'GSI-ByUser',
+  PROVIDERS_BY_TENANT: 'GSI-ByTenant',
+  PROVIDERS_BY_STATUS: 'GSI-ByStatus',
+  APPOINTMENTS_BY_PROVIDER: 'GSI-ByProvider',
+  APPOINTMENTS_BY_OWNER: 'GSI-ByOwner',
+  APPOINTMENTS_BY_PET: 'GSI-ByPet',
+  APPOINTMENTS_BY_TENANT: 'GSI-ByTenant',
+  APPOINTMENTS_HOLD_EXPIRY: 'GSI-HoldExpiry',
+} as const;
+
 export interface BookingTables {
   tenantsTable: Table;
   providersTable: Table;
@@ -15,15 +28,16 @@ export interface BookingTables {
 }
 
 export function createBookingTables(stack: Stack): BookingTables {
+  const isPipeline = Boolean(process.env.AWS_BRANCH); // any Amplify Hosting branch; unset in sandbox
   const isProd = process.env.AWS_BRANCH === 'main';
-  const removalPolicy = isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY;
 
   const commonProps = {
     billingMode: BillingMode.PAY_PER_REQUEST,
     pointInTimeRecoverySpecification: {
       pointInTimeRecoveryEnabled: true,
     },
-    removalPolicy,
+    removalPolicy: isPipeline ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY,
+    deletionProtection: isProd,
   };
 
   // 1. Tenants Table — Multi-tenant clinic/business isolation boundary
@@ -40,20 +54,20 @@ export function createBookingTables(stack: Stack): BookingTables {
 
   // Sparse GSI: written ONLY when provider status === 'APPROVED'
   providersTable.addGlobalSecondaryIndex({
-    indexName: 'GSI-Discovery',
+    indexName: GSI.PROVIDERS_DISCOVERY,
     partitionKey: { name: 'gsiDiscPK', type: AttributeType.STRING }, // TYPE#DISTRICT
     sortKey: { name: 'gsiDiscSK', type: AttributeType.STRING },      // TOWN#providerId
     projectionType: ProjectionType.ALL,
   });
 
   providersTable.addGlobalSecondaryIndex({
-    indexName: 'GSI-ByUser',
+    indexName: GSI.PROVIDERS_BY_USER,
     partitionKey: { name: 'userId', type: AttributeType.STRING },
     projectionType: ProjectionType.ALL,
   });
 
   providersTable.addGlobalSecondaryIndex({
-    indexName: 'GSI-ByTenant',
+    indexName: GSI.PROVIDERS_BY_TENANT,
     partitionKey: { name: 'tenantId', type: AttributeType.STRING },
     sortKey: { name: 'providerId', type: AttributeType.STRING },
     projectionType: ProjectionType.ALL,
@@ -61,7 +75,7 @@ export function createBookingTables(stack: Stack): BookingTables {
 
   // Zero-scan lookup for daily slot-generator (APPROVED) & admin queue (PENDING_APPROVAL)
   providersTable.addGlobalSecondaryIndex({
-    indexName: 'GSI-ByStatus',
+    indexName: GSI.PROVIDERS_BY_STATUS,
     partitionKey: { name: 'status', type: AttributeType.STRING },
     sortKey: { name: 'providerId', type: AttributeType.STRING },
     projectionType: ProjectionType.ALL,
@@ -83,28 +97,28 @@ export function createBookingTables(stack: Stack): BookingTables {
   });
 
   appointmentsTable.addGlobalSecondaryIndex({
-    indexName: 'GSI-ByProvider',
+    indexName: GSI.APPOINTMENTS_BY_PROVIDER,
     partitionKey: { name: 'providerId', type: AttributeType.STRING },
     sortKey: { name: 'startAt', type: AttributeType.STRING },
     projectionType: ProjectionType.ALL,
   });
 
   appointmentsTable.addGlobalSecondaryIndex({
-    indexName: 'GSI-ByOwner',
+    indexName: GSI.APPOINTMENTS_BY_OWNER,
     partitionKey: { name: 'ownerId', type: AttributeType.STRING },
     sortKey: { name: 'startAt', type: AttributeType.STRING },
     projectionType: ProjectionType.ALL,
   });
 
   appointmentsTable.addGlobalSecondaryIndex({
-    indexName: 'GSI-ByPet',
+    indexName: GSI.APPOINTMENTS_BY_PET,
     partitionKey: { name: 'petId', type: AttributeType.STRING },
     sortKey: { name: 'startAt', type: AttributeType.STRING },
     projectionType: ProjectionType.ALL,
   });
 
   appointmentsTable.addGlobalSecondaryIndex({
-    indexName: 'GSI-ByTenant',
+    indexName: GSI.APPOINTMENTS_BY_TENANT,
     partitionKey: { name: 'tenantId', type: AttributeType.STRING },
     sortKey: { name: 'startAt', type: AttributeType.STRING },
     projectionType: ProjectionType.ALL,
@@ -112,7 +126,7 @@ export function createBookingTables(stack: Stack): BookingTables {
 
   // Sparse GSI: written ONLY while status === 'AWAITING_PAYMENT'
   appointmentsTable.addGlobalSecondaryIndex({
-    indexName: 'GSI-HoldExpiry',
+    indexName: GSI.APPOINTMENTS_HOLD_EXPIRY,
     partitionKey: { name: 'holdStatus', type: AttributeType.STRING },
     sortKey: { name: 'holdExpiresAt', type: AttributeType.STRING },
     projectionType: ProjectionType.ALL,
