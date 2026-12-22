@@ -21,20 +21,28 @@ const allRoles: Role[] = [
 
 interface SidebarProps {
   role?: Role;
+  availableRoles?: Role[];
   onRoleChange?: (role: Role) => void;
+  onLogout?: () => void;
   mobileOpen?: boolean;
   onMobileClose?: () => void;
 }
 
 export default function Sidebar({
   role = "Pet parent",
+  availableRoles,
   onRoleChange,
+  onLogout,
   mobileOpen = false,
   onMobileClose,
 }: SidebarProps) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [roleMenuOpen, setRoleMenuOpen] = useState(false);
+
+  const rolesToShow =
+    availableRoles && availableRoles.length > 0 ? availableRoles : allRoles;
+  const canSwitchRoles = rolesToShow.length > 1;
 
   const navItems = portalMap[role] ?? portalMap["Pet parent"];
 
@@ -73,16 +81,18 @@ export default function Sidebar({
             Active Workspace
           </label>
           <button
-            onClick={() => setRoleMenuOpen(!roleMenuOpen)}
-            className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white transition-colors text-left"
+            type="button"
+            onClick={() => canSwitchRoles && setRoleMenuOpen(!roleMenuOpen)}
+            disabled={!canSwitchRoles}
+            className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 disabled:hover:bg-white/10 disabled:cursor-default text-white transition-colors text-left"
           >
             <span className="text-xs font-semibold truncate text-deep-sky">{role}</span>
-            <ChevronDown size={14} className="text-white/60 shrink-0" />
+            {canSwitchRoles && <ChevronDown size={14} className="text-white/60 shrink-0" />}
           </button>
 
-          {roleMenuOpen && (
+          {canSwitchRoles && roleMenuOpen && (
             <div className="absolute left-4 right-4 top-full mt-1 bg-oxford border border-line/20 rounded-2xl shadow-2xl py-2 z-50 divide-y divide-white/5">
-              {allRoles.map((r) => (
+              {rolesToShow.map((r) => (
                 <button
                   key={r}
                   onClick={() => {
@@ -133,17 +143,31 @@ export default function Sidebar({
       </nav>
 
       {/* Footer */}
-      <div className={`border-t border-white/10 py-3 ${collapsed ? "px-3" : "px-4"}`}>
-        <Link
-          href="/"
-          className={[
-            "flex items-center gap-3 rounded-xl text-white/60 hover:text-white hover:bg-white/10 transition-colors py-2",
-            collapsed ? "px-3 justify-center" : "px-3",
-          ].join(" ")}
-        >
-          <LogOut size={16} className="shrink-0" />
-          {!collapsed && <span className="text-xs font-medium">Return Home</span>}
-        </Link>
+      <div className={`border-t border-white/10 py-3 space-y-1 ${collapsed ? "px-3" : "px-4"}`}>
+        {onLogout ? (
+          <button
+            type="button"
+            onClick={onLogout}
+            className={[
+              "w-full flex items-center gap-3 rounded-xl text-white/70 hover:text-white hover:bg-white/10 transition-colors py-2",
+              collapsed ? "px-3 justify-center" : "px-3",
+            ].join(" ")}
+          >
+            <LogOut size={16} className="shrink-0" />
+            {!collapsed && <span className="text-xs font-medium">Sign out</span>}
+          </button>
+        ) : (
+          <Link
+            href="/"
+            className={[
+              "flex items-center gap-3 rounded-xl text-white/60 hover:text-white hover:bg-white/10 transition-colors py-2",
+              collapsed ? "px-3 justify-center" : "px-3",
+            ].join(" ")}
+          >
+            <LogOut size={16} className="shrink-0" />
+            {!collapsed && <span className="text-xs font-medium">Return Home</span>}
+          </Link>
+        )}
       </div>
     </>
   );
