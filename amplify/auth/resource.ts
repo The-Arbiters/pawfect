@@ -8,4 +8,5 @@ export const auth = defineAuth({
   loginWith: {
     email: true,
   },
+  groups: ['PET_OWNER', 'VET', 'GROOMER', 'SITTER', 'TRAINER', 'MERCHANT', 'ADMIN'],
 });
