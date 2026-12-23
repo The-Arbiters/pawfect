@@ -4,6 +4,7 @@ import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Sidebar from "@/components/layout/Sidebar";
 import PortalHeader from "@/components/layout/PortalHeader";
+import AmplifyProvider from "@/components/providers/AmplifyProvider";
 import type { Role } from "@/lib/types";
 
 export default function PortalLayout({ children }: { children: React.ReactNode }) {
@@ -43,6 +44,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   const currentRole = detectedRole !== "Pet parent" ? detectedRole : activeRole;
 
   return (
+    <AmplifyProvider>
     <div className="flex h-screen overflow-hidden bg-soft-white">
       {/* Sidebar */}
       <Sidebar
@@ -64,5 +66,6 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
         </main>
       </div>
     </div>
+    </AmplifyProvider>
   );
 }

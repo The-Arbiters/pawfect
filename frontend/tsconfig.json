@@ -19,7 +19,9 @@
       }
     ],
     "paths": {
-      "@/*": ["./*"]
+      "@/*": ["./*"],
+      "@amplify/*": ["../amplify/*"],
+      "@aws-amplify/backend": ["./node_modules/@aws-amplify/backend"]
     }
   },
   "include": [
