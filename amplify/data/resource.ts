@@ -1,5 +1,6 @@
 import { type ClientSchema, a, defineData } from '@aws-amplify/backend';
 import { petModels } from './pet';
+import { marketplaceModels } from './marketplace.schema';
 
 /**
  * Pawfect Data Schema (AppSync GraphQL API + Amazon DynamoDB).
@@ -9,6 +10,7 @@ import { petModels } from './pet';
  */
 const schema = a.schema({
   ...petModels,
+  ...marketplaceModels,
 });
 
 export type Schema = ClientSchema<typeof schema>;
