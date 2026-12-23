@@ -1,12 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
-import { Lock, Mail, User, Phone, ArrowRight, ShieldCheck, CheckCircle2 } from "lucide-react";
+import { Lock, Mail, User, Phone, ArrowRight, ShieldCheck, CheckCircle2, KeyRound } from "lucide-react";
+import { signUp, confirmSignUp, resendSignUpCode, signIn } from "aws-amplify/auth";
 import Button from "@/components/ui/Button";
 import { petPhotos, Role } from "@/lib/data/common";
+import { friendlyAuthError } from "@/lib/auth/errors";
 
 const roles: { id: Role; label: string; description: string }[] = [
   { id: "Pet parent", label: "Pet Parent", description: "Personal dashboard for pet records & care" },
@@ -17,23 +19,38 @@ const roles: { id: Role; label: string; description: string }[] = [
   { id: "Merchant", label: "Pet Supply Merchant", description: "Store catalog, inventory & fulfillment" },
 ];
 
+// useSearchParams needs a Suspense boundary in this Next.js version.
 export default function SignupPage() {
+  return (
+    <Suspense fallback={null}>
+      <SignupForm />
+    </Suspense>
+  );
+}
+
+function SignupForm() {
   const router = useRouter();
+  // /signup?confirm=<email> comes from the login page when an account isn't confirmed yet.
+  const confirmEmail = useSearchParams().get("confirm");
+
   const [selectedRole, setSelectedRole] = useState<Role>("Pet parent");
   const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(confirmEmail ?? "");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [agree, setAgree] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!agree) return;
-    setIsLoading(true);
+  // Step 2: enter the emailed code
+  const [step, setStep] = useState<"details" | "confirm">(confirmEmail ? "confirm" : "details");
+  const [code, setCode] = useState("");
 
-    setTimeout(() => {
-      if (selectedRole === "Veterinarian") {
+  const cleanEmail = () => email.trim().toLowerCase();
+
+  const goToPortal = () => {
+    if (selectedRole === "Veterinarian") {
         router.push("/portal/vet/appointments");
       } else if (selectedRole === "Groomer") {
         router.push("/portal/groomer/appointments");
@@ -46,7 +63,60 @@ export default function SignupPage() {
       } else {
         router.push("/portal");
       }
-    }, 600);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!agree) return;
+    setError(null);
+    setIsLoading(true);
+    try {
+      const { nextStep } = await signUp({
+        username: cleanEmail(),
+        password,
+        options: { userAttributes: { email: cleanEmail(), name: fullName.trim() } },
+      });
+      if (nextStep.signUpStep === "CONFIRM_SIGN_UP") {
+        setStep("confirm");
+        setInfo(`We emailed a 6-digit code to ${cleanEmail()}.`);
+      } else {
+        await signIn({ username: cleanEmail(), password });
+        goToPortal();
+      }
+    } catch (err) {
+      setError(friendlyAuthError(err));
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleConfirm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setIsLoading(true);
+    try {
+      await confirmSignUp({ username: cleanEmail(), confirmationCode: code.trim() });
+      if (password) {
+        await signIn({ username: cleanEmail(), password });
+        goToPortal();
+      } else {
+        // Came from the login page: password isn't known here, so log in again.
+        router.push("/login");
+      }
+    } catch (err) {
+      setError(friendlyAuthError(err));
+      setIsLoading(false);
+    }
+  };
+
+  const handleResend = async () => {
+    setError(null);
+    try {
+      await resendSignUpCode({ username: cleanEmail() });
+      setInfo(`A new code was sent to ${cleanEmail()}.`);
+    } catch (err) {
+      setError(friendlyAuthError(err));
+    }
   };
 
   return (
@@ -94,10 +164,68 @@ export default function SignupPage() {
       {/* Right Form */}
       <div className="p-8 sm:p-10 flex flex-col justify-center">
         <div className="mb-6">
-          <h1 className="text-2xl font-black text-oxford font-heading">Create your account</h1>
-          <p className="text-sm text-muted mt-1">Get started in less than 2 minutes</p>
+          <h1 className="text-2xl font-black text-oxford font-heading">
+            {step === "confirm" ? "Confirm your email" : "Create your account"}
+          </h1>
+          <p className="text-sm text-muted mt-1">
+            {step === "confirm"
+              ? "Enter the 6-digit code we emailed you"
+              : "Get started in less than 2 minutes"}
+          </p>
         </div>
 
+        {step === "confirm" ? (
+          <form onSubmit={handleConfirm} className="space-y-3.5">
+            {info && <p className="text-sm text-deep-sky font-semibold">{info}</p>}
+            {!confirmEmail ? null : (
+              <p className="text-sm text-muted">
+                Confirming <strong className="text-oxford">{confirmEmail}</strong>
+              </p>
+            )}
+            <div>
+              <label className="text-xs font-bold text-oxford block mb-1">Confirmation code *</label>
+              <div className="relative">
+                <KeyRound className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-oxford/40" />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  required
+                  maxLength={6}
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                  placeholder="123456"
+                  className="w-full pl-11 pr-4 py-2.5 rounded-2xl border border-line text-sm tracking-widest text-oxford focus:outline-none focus:ring-2 focus:ring-deep-sky"
+                />
+              </div>
+            </div>
+
+            {error && (
+              <p role="alert" className="text-sm font-semibold text-red-600">
+                {error}
+              </p>
+            )}
+
+            <Button
+              type="submit"
+              variant="primary"
+              size="lg"
+              fullWidth
+              disabled={isLoading || code.length !== 6}
+              className="flex items-center justify-center gap-2 shadow-lg shadow-oxford/10 mt-3"
+            >
+              {isLoading ? "Confirming..." : "Confirm & Continue"}
+              {!isLoading && <ArrowRight className="w-4 h-4" />}
+            </Button>
+
+            <p className="text-center text-xs text-muted pt-3">
+              Didn&apos;t get it?{" "}
+              <button type="button" onClick={handleResend} className="text-deep-sky font-bold hover:underline">
+                Resend code
+              </button>
+            </p>
+          </form>
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-3.5">
           {/* Role Selector */}
           <div>
@@ -176,6 +304,9 @@ export default function SignupPage() {
                 className="w-full pl-11 pr-4 py-2.5 rounded-2xl border border-line text-sm text-oxford focus:outline-none focus:ring-2 focus:ring-deep-sky"
               />
             </div>
+            <p className="text-[11px] text-muted mt-1">
+              8+ characters with upper and lower case letters, a number and a symbol.
+            </p>
           </div>
 
           {/* Terms checkbox */}
@@ -201,6 +332,12 @@ export default function SignupPage() {
             </label>
           </div>
 
+          {error && (
+            <p role="alert" className="text-sm font-semibold text-red-600">
+              {error}
+            </p>
+          )}
+
           {/* Submit */}
           <Button
             type="submit"
@@ -221,6 +358,7 @@ export default function SignupPage() {
             </Link>
           </p>
         </form>
+        )}
       </div>
     </div>
   );

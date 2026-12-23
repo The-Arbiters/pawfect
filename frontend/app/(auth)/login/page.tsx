@@ -5,8 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { Lock, Mail, ArrowRight, ShieldCheck, CheckCircle2 } from "lucide-react";
+import { signIn, signOut, getCurrentUser } from "aws-amplify/auth";
 import Button from "@/components/ui/Button";
 import { petPhotos, Role } from "@/lib/data/common";
+import { friendlyAuthError } from "@/lib/auth/errors";
 
 const roles: { id: Role; label: string; description: string }[] = [
   { id: "Pet parent", label: "Pet Parent", description: "Manage pets, appointments & health records" },
@@ -21,16 +23,44 @@ const roles: { id: Role; label: string; description: string }[] = [
 export default function LoginPage() {
   const router = useRouter();
   const [selectedRole, setSelectedRole] = useState<Role>("Pet parent");
-  const [email, setEmail] = useState("lochana@pawfect.lk");
-  const [password, setPassword] = useState("••••••••");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
     setIsLoading(true);
 
-    setTimeout(() => {
+    try {
+      // If someone is already signed in on this browser, sign them out first
+      // so switching accounts works.
+      const existing = await getCurrentUser().catch(() => null);
+      if (existing) await signOut();
+
+      const { isSignedIn, nextStep } = await signIn({
+        username: email.trim().toLowerCase(),
+        password,
+      });
+
+      if (nextStep.signInStep === "CONFIRM_SIGN_UP") {
+        router.push(`/signup?confirm=${encodeURIComponent(email.trim().toLowerCase())}`);
+        return;
+      }
+      if (!isSignedIn) {
+        setError("Sign-in needs an extra step that isn't supported yet.");
+        setIsLoading(false);
+        return;
+      }
+    } catch (err) {
+      setError(friendlyAuthError(err));
+      setIsLoading(false);
+      return;
+    }
+
+    {
       // Direct to respective role portal
       if (selectedRole === "Administrator") {
         router.push("/portal/admin");
@@ -47,7 +77,7 @@ export default function LoginPage() {
       } else {
         router.push("/portal");
       }
-    }, 600);
+    }
   };
 
   return (
@@ -148,7 +178,7 @@ export default function LoginPage() {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
+                placeholder="Your password"
                 className="w-full pl-11 pr-4 py-3 rounded-2xl border border-line text-sm text-oxford focus:outline-none focus:ring-2 focus:ring-deep-sky"
               />
             </div>
@@ -167,6 +197,12 @@ export default function LoginPage() {
               Keep me signed in for 30 days
             </label>
           </div>
+
+          {error && (
+            <p role="alert" className="text-sm font-semibold text-red-600">
+              {error}
+            </p>
+          )}
 
           {/* Submit */}
           <Button

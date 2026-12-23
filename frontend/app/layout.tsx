@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Poppins, Inter } from "next/font/google";
 import "./globals.css";
+import AmplifyConfig from "@/components/providers/AmplifyConfig";
 
 const poppins = Poppins({
   variable: "--font-heading",
@@ -51,6 +52,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={`${poppins.variable} ${inter.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col bg-soft-white text-text">
+        <AmplifyConfig />
         {children}
       </body>
     </html>

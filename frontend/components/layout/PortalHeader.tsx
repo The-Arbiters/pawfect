@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { usePathname } from "next/navigation";
-import { Menu, Bell, Search, ChevronDown } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { Menu, Bell, Search, ChevronDown, LogOut } from "lucide-react";
+import { signOut } from "aws-amplify/auth";
 import type { Role } from "@/lib/types";
 import { initials } from "@/lib/utils";
 
@@ -26,6 +27,12 @@ export default function PortalHeader({ role = "Pet parent", userName = "User", o
   const pathname = usePathname();
   const pageTitle = getPageTitle(pathname);
   const [notifOpen, setNotifOpen] = useState(false);
+  const router = useRouter();
+
+  const handleSignOut = async () => {
+    await signOut();
+    router.replace("/login");
+  };
 
   return (
     <header className="bg-white border-b border-line px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sticky top-0 z-30">
@@ -91,6 +98,16 @@ export default function PortalHeader({ role = "Pet parent", userName = "User", o
           </div>
           <span className="text-sm font-medium text-oxford hidden sm:block">{userName.split(" ")[0]}</span>
           <ChevronDown size={14} className="text-muted hidden sm:block" />
+        </button>
+
+        {/* Sign out */}
+        <button
+          onClick={handleSignOut}
+          className="p-2 rounded-lg hover:bg-soft-white text-muted hover:text-red-600 transition-colors"
+          aria-label="Sign out"
+          title="Sign out"
+        >
+          <LogOut size={18} />
         </button>
       </div>
     </header>
