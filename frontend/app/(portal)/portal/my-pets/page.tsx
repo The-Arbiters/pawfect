@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -24,80 +24,232 @@ import Button from "@/components/ui/Button";
 import Pill from "@/components/ui/Pill";
 import Badge from "@/components/ui/Badge";
 import Modal from "@/components/ui/Modal";
-import { initialPets, PetRecord, initialPrescriptions, Prescription } from "@/lib/data/pets";
-import { petPhotos } from "@/lib/data/common";
+import Skeleton from "@/components/ui/Skeleton";
+import { initialPrescriptions, Prescription } from "@/lib/data/pets";
+import { useToast } from "@/lib/context/ToastContext";
+import {
+  type Pet,
+  type PetInput,
+  type Species,
+  type Gender,
+  listMyPets,
+  createPet,
+  updatePet,
+  archivePet,
+  restorePet,
+} from "@/lib/api/pets";
 
+/** Age from a YYYY-MM-DD date of birth, using today's date. */
 export function petAge(dob: string) {
-  try {
-    const parts = dob.split("-");
-    const birthYear = parseInt(parts[0], 10);
-    if (isNaN(birthYear)) return "2 years";
-    const currentYear = 2026;
-    const years = currentYear - birthYear;
-    return years <= 0 ? "Under 1 year" : `${years} ${years === 1 ? "year" : "years"}`;
-  } catch {
-    return "Adult";
-  }
+  const birth = new Date(dob);
+  if (!dob || isNaN(birth.getTime())) return "Age unknown";
+  const now = new Date();
+  let years = now.getFullYear() - birth.getFullYear();
+  const beforeBirthday =
+    now.getMonth() < birth.getMonth() ||
+    (now.getMonth() === birth.getMonth() && now.getDate() < birth.getDate());
+  if (beforeBirthday) years -= 1;
+  return years <= 0 ? "Under 1 year" : `${years} ${years === 1 ? "year" : "years"}`;
 }
 
+const todayIso = () => new Date().toISOString().slice(0, 10);
+const splitList = (value: string) =>
+  value.split(",").map((s) => s.trim()).filter(Boolean);
+
+// Signed S3 URLs aren't in next.config remotePatterns, so skip Next's optimiser for them.
+const isS3Url = (url: string) => url.includes(".amazonaws.com");
+
+type MockPrescription = Omit<Prescription, "petId"> & { petId: string | number };
+
 export default function MyPetsPage() {
-  const [pets, setPets] = useState<PetRecord[]>(initialPets);
-  const [prescriptions, setPrescriptions] = useState<Prescription[]>(initialPrescriptions);
+  const { addToast } = useToast();
+  const [pets, setPets] = useState<Pet[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [prescriptions, setPrescriptions] = useState<MockPrescription[]>(initialPrescriptions);
   const [activeTab, setActiveTab] = useState<"active" | "archived">("active");
   const [search, setSearch] = useState("");
   const [speciesFilter, setSpeciesFilter] = useState("All");
 
   // Selected pet for detailed profile view
-  const [selectedPet, setSelectedPet] = useState<PetRecord | null>(null);
+  const [selectedPet, setSelectedPet] = useState<Pet | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<Pet | null>(null);
 
   // Modals
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
-  const [transferModalOpen, setTransferModalOpen] = useState(false);
 
-  // New Pet Form State
+  // Add / Edit Pet Form State (editingId = null means "add")
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
-  const [newSpecies, setNewSpecies] = useState<"Dog" | "Cat" | "Other">("Dog");
+  const [newSpecies, setNewSpecies] = useState<Species>("Dog");
   const [newBreed, setNewBreed] = useState("");
-  const [newDob, setNewDob] = useState("2023-01-15");
-  const [newGender, setNewGender] = useState("Male");
+  const [newDob, setNewDob] = useState("");
+  const [newGender, setNewGender] = useState<Gender>("Male");
+  const [newWeight, setNewWeight] = useState("");
+  const [newColour, setNewColour] = useState("");
   const [newMarks, setNewMarks] = useState("");
+  const [newMicrochip, setNewMicrochip] = useState("");
+  const [newAllergies, setNewAllergies] = useState("");
+  const [newConditions, setNewConditions] = useState("");
   const [newNotes, setNewNotes] = useState("");
+  const [newPhoto, setNewPhoto] = useState<File | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
-  // Prescription Upload State
-  const [rxPetId, setRxPetId] = useState(1);
+  // Prescription Upload State (mock until the prescription part is built)
+  const [rxPetId, setRxPetId] = useState("");
   const [rxClinic, setRxClinic] = useState("Pawfect Veterinary Clinic");
   const [rxDate, setRxDate] = useState("2025-06-20");
   const [rxNotes, setRxNotes] = useState("");
 
-  const handleAddPet = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newName.trim() || !newBreed.trim()) return;
+  const loadPets = async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      setPets(await listMyPets());
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Could not load your pets");
+    } finally {
+      setLoading(false);
+    }
+  };
 
-    const newPet: PetRecord = {
-      id: Date.now(),
+  // First load: `loading` already starts as true, so only set state when the request finishes.
+  useEffect(() => {
+    let cancelled = false;
+    listMyPets()
+      .then((data) => !cancelled && setPets(data))
+      .catch((err) => !cancelled && setLoadError(err instanceof Error ? err.message : "Could not load your pets"))
+      .finally(() => !cancelled && setLoading(false));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const resetForm = () => {
+    setEditingId(null);
+    setNewName("");
+    setNewSpecies("Dog");
+    setNewBreed("");
+    setNewDob("");
+    setNewGender("Male");
+    setNewWeight("");
+    setNewColour("");
+    setNewMarks("");
+    setNewMicrochip("");
+    setNewAllergies("");
+    setNewConditions("");
+    setNewNotes("");
+    setNewPhoto(null);
+    setFormError(null);
+  };
+
+  const openAddModal = () => {
+    resetForm();
+    setAddModalOpen(true);
+  };
+
+  const openEditModal = (pet: Pet) => {
+    resetForm();
+    setEditingId(pet.id);
+    setNewName(pet.name);
+    setNewSpecies(pet.species);
+    setNewBreed(pet.breed);
+    setNewDob(pet.dob);
+    setNewGender(pet.gender);
+    setNewWeight(pet.weightKg != null ? String(pet.weightKg) : "");
+    setNewColour(pet.colour);
+    setNewMarks(pet.marks);
+    setNewMicrochip(pet.microchipId);
+    setNewAllergies(pet.allergies.join(", "));
+    setNewConditions(pet.conditions.join(", "));
+    setNewNotes(pet.notes);
+    setSelectedPet(null);
+    setAddModalOpen(true);
+  };
+
+  const replacePet = (updated: Pet) =>
+    setPets((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+
+  const handleSavePet = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+
+    if (!newName.trim() || !newBreed.trim()) {
+      setFormError("Name and breed are required.");
+      return;
+    }
+    if (newDob && newDob > todayIso()) {
+      setFormError("Date of birth can't be in the future.");
+      return;
+    }
+    const weight = newWeight.trim() ? Number(newWeight) : undefined;
+    if (weight !== undefined && (isNaN(weight) || weight <= 0 || weight > 200)) {
+      setFormError("Weight must be a number between 0 and 200 kg.");
+      return;
+    }
+
+    const input: PetInput = {
       name: newName,
       species: newSpecies,
       breed: newBreed,
       dob: newDob,
       gender: newGender,
-      marks: newMarks || "No special marks recorded",
+      weightKg: weight,
+      colour: newColour,
+      marks: newMarks,
+      microchipId: newMicrochip,
+      allergies: splitList(newAllergies),
+      conditions: splitList(newConditions),
       notes: newNotes,
-      image: newSpecies === "Dog" ? petPhotos.dog : petPhotos.cat,
-      status: "Active",
     };
 
-    setPets([newPet, ...pets]);
-    setAddModalOpen(false);
-    setNewName("");
-    setNewBreed("");
-    setNewMarks("");
-    setNewNotes("");
+    setSaving(true);
+    try {
+      if (editingId) {
+        replacePet(await updatePet(editingId, input, newPhoto));
+        addToast(`${input.name}'s profile was updated`, "success");
+      } else {
+        const created = await createPet(input, newPhoto);
+        setPets((prev) => [created, ...prev]);
+        addToast(`${created.name} was registered`, "success");
+      }
+      setAddModalOpen(false);
+      resetForm();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Could not save the pet");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleArchive = async () => {
+    if (!archiveTarget) return;
+    setSaving(true);
+    try {
+      replacePet(await archivePet(archiveTarget.id));
+      addToast(`${archiveTarget.name} was moved to Archived`, "info");
+      setArchiveTarget(null);
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : "Could not archive the pet", "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRestore = async (pet: Pet) => {
+    try {
+      replacePet(await restorePet(pet.id));
+      addToast(`${pet.name} is active again`, "success");
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : "Could not restore the pet", "error");
+    }
   };
 
   const handleUploadRx = (e: React.FormEvent) => {
     e.preventDefault();
-    const newRx: Prescription = {
+    const newRx: MockPrescription = {
       id: Date.now(),
       petId: rxPetId,
       clinic: rxClinic,
@@ -147,7 +299,7 @@ export default function MyPetsPage() {
           <Button
             variant="primary"
             size="sm"
-            onClick={() => setAddModalOpen(true)}
+            onClick={openAddModal}
             leftIcon={<Plus size={16} />}
           >
             Add New Pet
@@ -208,7 +360,27 @@ export default function MyPetsPage() {
       </div>
 
       {/* Pets Grid */}
-      {visiblePets.length === 0 ? (
+      {loading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="bg-white rounded-3xl overflow-hidden border border-line p-0">
+              <Skeleton className="h-56 w-full rounded-none" />
+              <div className="p-6">
+                <Skeleton variant="text" lines={3} />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : loadError ? (
+        <div className="bg-white rounded-3xl p-12 text-center border border-line">
+          <AlertTriangle className="w-12 h-12 text-red-500 mx-auto mb-3" />
+          <h3 className="text-lg font-bold text-oxford">Couldn&apos;t load your pets</h3>
+          <p className="text-sm text-muted mt-1">{loadError}</p>
+          <Button variant="outline" size="sm" className="mt-4" onClick={loadPets}>
+            Try again
+          </Button>
+        </div>
+      ) : visiblePets.length === 0 ? (
         <div className="bg-white rounded-3xl p-12 text-center border border-line">
           <PawPrint className="w-12 h-12 text-muted mx-auto mb-3 opacity-30" />
           <h3 className="text-lg font-bold text-oxford">No companion animal profiles found</h3>
@@ -227,6 +399,7 @@ export default function MyPetsPage() {
                   src={pet.image}
                   alt={pet.name}
                   fill
+                  unoptimized={isS3Url(pet.image)}
                   className="object-cover group-hover:scale-105 transition-transform duration-500"
                 />
                 <div className="absolute top-4 left-4">
@@ -238,6 +411,35 @@ export default function MyPetsPage() {
                   <span className="px-3 py-1 rounded-full text-xs font-bold bg-white/95 text-oxford shadow-sm">
                     {petAge(pet.dob)}
                   </span>
+                </div>
+                <div className="absolute bottom-4 right-4 flex gap-2">
+                  <button
+                    type="button"
+                    aria-label={`Edit ${pet.name}`}
+                    onClick={() => openEditModal(pet)}
+                    className="p-2 rounded-full bg-white/95 text-oxford shadow-sm hover:text-deep-sky"
+                  >
+                    <Edit size={14} />
+                  </button>
+                  {pet.status === "Active" ? (
+                    <button
+                      type="button"
+                      aria-label={`Archive ${pet.name}`}
+                      onClick={() => setArchiveTarget(pet)}
+                      className="p-2 rounded-full bg-white/95 text-red-600 shadow-sm hover:bg-red-50"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  ) : pet.status === "Archived" ? (
+                    <button
+                      type="button"
+                      aria-label={`Restore ${pet.name}`}
+                      onClick={() => handleRestore(pet)}
+                      className="p-2 rounded-full bg-white/95 text-green-700 shadow-sm hover:bg-green-50"
+                    >
+                      <CheckCircle size={14} />
+                    </button>
+                  ) : null}
                 </div>
               </div>
 
@@ -256,8 +458,14 @@ export default function MyPetsPage() {
 
                   <div className="space-y-2 text-xs text-muted bg-soft-white p-3.5 rounded-2xl border border-line">
                     <p>
-                      <strong className="text-oxford">Distinctive Marks:</strong> {pet.marks}
+                      <strong className="text-oxford">Distinctive Marks:</strong>{" "}
+                      {pet.marks || "No special marks recorded"}
                     </p>
+                    {pet.allergies.length > 0 && (
+                      <p>
+                        <strong className="text-oxford">Allergies:</strong> {pet.allergies.join(", ")}
+                      </p>
+                    )}
                     {pet.notes && (
                       <p>
                         <strong className="text-oxford">Care Notes:</strong> {pet.notes}
@@ -290,11 +498,11 @@ export default function MyPetsPage() {
       {/* Add New Pet Modal */}
       <Modal
         open={addModalOpen}
-        onClose={() => setAddModalOpen(false)}
-        title="Register New Companion Animal"
+        onClose={() => !saving && setAddModalOpen(false)}
+        title={editingId ? "Edit Pet Profile" : "Register New Companion Animal"}
         size="md"
       >
-        <form onSubmit={handleAddPet} className="space-y-4">
+        <form onSubmit={handleSavePet} className="space-y-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="text-xs font-bold text-oxford block mb-1">Pet Name *</label>
@@ -311,7 +519,7 @@ export default function MyPetsPage() {
               <label className="text-xs font-bold text-oxford block mb-1">Species *</label>
               <select
                 value={newSpecies}
-                onChange={(e) => setNewSpecies(e.target.value as "Dog" | "Cat" | "Other")}
+                onChange={(e) => setNewSpecies(e.target.value as Species)}
                 className="w-full px-4 py-2.5 rounded-2xl border border-line text-sm text-oxford bg-white focus:outline-none focus:ring-2 focus:ring-deep-sky"
               >
                 <option value="Dog">Dog</option>
@@ -337,35 +545,109 @@ export default function MyPetsPage() {
               <label className="text-xs font-bold text-oxford block mb-1">Gender *</label>
               <select
                 value={newGender}
-                onChange={(e) => setNewGender(e.target.value)}
+                onChange={(e) => setNewGender(e.target.value as Gender)}
                 className="w-full px-4 py-2.5 rounded-2xl border border-line text-sm text-oxford bg-white focus:outline-none focus:ring-2 focus:ring-deep-sky"
               >
                 <option value="Male">Male</option>
                 <option value="Female">Female</option>
+                <option value="Unknown">Unknown</option>
               </select>
             </div>
           </div>
 
-          <div>
-            <label className="text-xs font-bold text-oxford block mb-1">Date of Birth (or approximate) *</label>
-            <input
-              type="date"
-              required
-              value={newDob}
-              onChange={(e) => setNewDob(e.target.value)}
-              className="w-full px-4 py-2.5 rounded-2xl border border-line text-sm text-oxford focus:outline-none focus:ring-2 focus:ring-deep-sky"
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-bold text-oxford block mb-1">Date of Birth (or approximate)</label>
+              <input
+                type="date"
+                max={todayIso()}
+                value={newDob}
+                onChange={(e) => setNewDob(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-2xl border border-line text-sm text-oxford focus:outline-none focus:ring-2 focus:ring-deep-sky"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-oxford block mb-1">Weight (kg)</label>
+              <input
+                type="number"
+                step="0.1"
+                min="0"
+                placeholder="e.g. 28.5"
+                value={newWeight}
+                onChange={(e) => setNewWeight(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-2xl border border-line text-sm text-oxford focus:outline-none focus:ring-2 focus:ring-deep-sky"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-bold text-oxford block mb-1">Colour</label>
+              <input
+                type="text"
+                placeholder="e.g. Golden"
+                value={newColour}
+                onChange={(e) => setNewColour(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-2xl border border-line text-sm text-oxford focus:outline-none focus:ring-2 focus:ring-deep-sky"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-oxford block mb-1">Microchip ID</label>
+              <input
+                type="text"
+                placeholder="e.g. MC-001234567"
+                value={newMicrochip}
+                onChange={(e) => setNewMicrochip(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-2xl border border-line text-sm text-oxford focus:outline-none focus:ring-2 focus:ring-deep-sky"
+              />
+            </div>
           </div>
 
           <div>
-            <label className="text-xs font-bold text-oxford block mb-1">Color & Identifying Marks</label>
+            <label className="text-xs font-bold text-oxford block mb-1">Identifying Marks</label>
             <input
               type="text"
-              placeholder="e.g. Honey-gold coat, white chest patch, blue microchip tag"
+              placeholder="e.g. White chest patch, blue collar"
               value={newMarks}
               onChange={(e) => setNewMarks(e.target.value)}
               className="w-full px-4 py-2.5 rounded-2xl border border-line text-sm text-oxford focus:outline-none focus:ring-2 focus:ring-deep-sky"
             />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-bold text-oxford block mb-1">Allergies (comma separated)</label>
+              <input
+                type="text"
+                placeholder="e.g. Chicken, Corn"
+                value={newAllergies}
+                onChange={(e) => setNewAllergies(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-2xl border border-line text-sm text-oxford focus:outline-none focus:ring-2 focus:ring-deep-sky"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-bold text-oxford block mb-1">Conditions (comma separated)</label>
+              <input
+                type="text"
+                placeholder="e.g. Hip dysplasia"
+                value={newConditions}
+                onChange={(e) => setNewConditions(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-2xl border border-line text-sm text-oxford focus:outline-none focus:ring-2 focus:ring-deep-sky"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-bold text-oxford block mb-1">
+              Photo {editingId && "(leave empty to keep the current one)"}
+            </label>
+            <input
+              type="file"
+              accept="image/*"
+              onChange={(e) => setNewPhoto(e.target.files?.[0] ?? null)}
+              className="w-full text-sm text-oxford file:mr-3 file:px-4 file:py-2 file:rounded-xl file:border-0 file:bg-soft-white file:text-oxford file:font-bold"
+            />
+            <p className="text-[11px] text-muted mt-1">JPG or PNG, up to 5 MB. Stored privately in your vault.</p>
           </div>
 
           <div>
@@ -379,12 +661,24 @@ export default function MyPetsPage() {
             />
           </div>
 
+          {formError && (
+            <p role="alert" className="text-sm font-semibold text-red-600">
+              {formError}
+            </p>
+          )}
+
           <div className="pt-2 flex justify-end gap-3">
-            <Button variant="ghost" size="sm" type="button" onClick={() => setAddModalOpen(false)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              type="button"
+              disabled={saving}
+              onClick={() => setAddModalOpen(false)}
+            >
               Cancel
             </Button>
-            <Button variant="primary" size="sm" type="submit">
-              Register Pet
+            <Button variant="primary" size="sm" type="submit" disabled={saving}>
+              {saving ? "Saving..." : editingId ? "Save Changes" : "Register Pet"}
             </Button>
           </div>
         </form>
@@ -402,9 +696,13 @@ export default function MyPetsPage() {
             <label className="text-xs font-bold text-oxford block mb-1">Select Patient *</label>
             <select
               value={rxPetId}
-              onChange={(e) => setRxPetId(Number(e.target.value))}
+              required
+              onChange={(e) => setRxPetId(e.target.value)}
               className="w-full px-4 py-2.5 rounded-2xl border border-line text-sm text-oxford bg-white focus:outline-none focus:ring-2 focus:ring-deep-sky"
             >
+              <option value="" disabled>
+                Choose a pet
+              </option>
               {pets.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name} ({p.species} · {p.breed})
@@ -475,7 +773,13 @@ export default function MyPetsPage() {
         >
           <div className="space-y-4">
             <div className="relative h-48 w-full rounded-2xl overflow-hidden">
-              <Image src={selectedPet.image} alt={selectedPet.name} fill className="object-cover" />
+              <Image
+                src={selectedPet.image}
+                alt={selectedPet.name}
+                fill
+                unoptimized={isS3Url(selectedPet.image)}
+                className="object-cover"
+              />
             </div>
 
             <div className="bg-cream/50 p-4 rounded-2xl border border-cream space-y-2 text-sm">
@@ -489,19 +793,47 @@ export default function MyPetsPage() {
               </div>
               <div className="flex justify-between">
                 <span className="text-muted">Birth Date / Age:</span>
-                <span className="font-bold text-oxford">{selectedPet.dob} ({petAge(selectedPet.dob)})</span>
+                <span className="font-bold text-oxford">
+                  {selectedPet.dob ? `${selectedPet.dob} (${petAge(selectedPet.dob)})` : "Not recorded"}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted">Gender:</span>
                 <span className="font-bold text-oxford">{selectedPet.gender}</span>
               </div>
+              {selectedPet.weightKg != null && (
+                <div className="flex justify-between">
+                  <span className="text-muted">Weight:</span>
+                  <span className="font-bold text-oxford">{selectedPet.weightKg} kg</span>
+                </div>
+              )}
+              {selectedPet.colour && (
+                <div className="flex justify-between">
+                  <span className="text-muted">Colour:</span>
+                  <span className="font-bold text-oxford">{selectedPet.colour}</span>
+                </div>
+              )}
+              {selectedPet.microchipId && (
+                <div className="flex justify-between">
+                  <span className="text-muted">Microchip ID:</span>
+                  <span className="font-bold text-oxford">{selectedPet.microchipId}</span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span className="text-muted">Identification:</span>
-                <span className="font-bold text-oxford">{selectedPet.marks}</span>
+                <span className="font-bold text-oxford">{selectedPet.marks || "Not recorded"}</span>
               </div>
+              {selectedPet.conditions.length > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-muted">Conditions:</span>
+                  <span className="font-bold text-oxford">{selectedPet.conditions.join(", ")}</span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span className="text-muted">Status:</span>
-                <Badge color="success">{selectedPet.status}</Badge>
+                <Badge color={selectedPet.status === "Active" ? "success" : "warning"}>
+                  {selectedPet.status}
+                </Badge>
               </div>
             </div>
 
@@ -515,13 +847,41 @@ export default function MyPetsPage() {
               >
                 Transfer Ownership
               </button>
-              <Button variant="primary" size="sm" onClick={() => setSelectedPet(null)}>
-                Close
-              </Button>
+              <div className="flex gap-2">
+                <Button variant="outline" size="sm" onClick={() => openEditModal(selectedPet)}>
+                  Edit
+                </Button>
+                <Button variant="primary" size="sm" onClick={() => setSelectedPet(null)}>
+                  Close
+                </Button>
+              </div>
             </div>
           </div>
         </Modal>
       )}
+
+      {/* Archive Confirmation */}
+      <Modal
+        open={!!archiveTarget}
+        onClose={() => !saving && setArchiveTarget(null)}
+        title="Archive this pet?"
+        size="sm"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-muted">
+            {archiveTarget?.name} will move to <strong>Archived &amp; Transferred</strong>. Their
+            profile and records are kept, and you can restore them at any time.
+          </p>
+          <div className="flex justify-end gap-3">
+            <Button variant="ghost" size="sm" disabled={saving} onClick={() => setArchiveTarget(null)}>
+              Cancel
+            </Button>
+            <Button variant="primary" size="sm" disabled={saving} onClick={handleArchive}>
+              {saving ? "Archiving..." : "Archive"}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }
