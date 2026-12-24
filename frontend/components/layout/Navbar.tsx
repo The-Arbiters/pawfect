@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { ShoppingCart, Menu, X, ChevronDown } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { ShoppingCart, Menu, X } from "lucide-react";
 import Logo from "@/components/ui/Logo";
 import Button from "@/components/ui/Button";
+import { useAuth } from "@/context/AuthContext";
 
 const navLinks = [
   { label: "Services", href: "/services" },
@@ -16,8 +17,16 @@ const navLinks = [
 
 export default function Navbar() {
   const pathname = usePathname();
+  const router = useRouter();
+  const { isAuthenticated, isLoading, dashboardPath, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [cartCount] = useState(2);
+
+  const handleSignOut = async () => {
+    await logout();
+    setMobileOpen(false);
+    router.push("/login");
+  };
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -65,12 +74,25 @@ export default function Navbar() {
               </span>
             )}
           </Link>
-          <Link href="/login">
-            <Button variant="outline" size="sm">Log in</Button>
-          </Link>
-          <Link href="/signup">
-            <Button variant="primary" size="sm">Sign up free</Button>
-          </Link>
+          {!isLoading && isAuthenticated ? (
+            <>
+              <Link href={dashboardPath}>
+                <Button variant="primary" size="sm">My Portal</Button>
+              </Link>
+              <Button variant="outline" size="sm" onClick={handleSignOut}>
+                Sign out
+              </Button>
+            </>
+          ) : (
+            <>
+              <Link href="/login">
+                <Button variant="outline" size="sm">Log in</Button>
+              </Link>
+              <Link href="/signup">
+                <Button variant="primary" size="sm">Sign up free</Button>
+              </Link>
+            </>
+          )}
         </div>
 
         {/* Mobile toggle */}
@@ -104,12 +126,25 @@ export default function Navbar() {
             </Link>
           ))}
           <div className="flex gap-3 pt-3">
-            <Link href="/login" className="flex-1" onClick={() => setMobileOpen(false)}>
-              <Button variant="outline" size="sm" fullWidth>Log in</Button>
-            </Link>
-            <Link href="/signup" className="flex-1" onClick={() => setMobileOpen(false)}>
-              <Button variant="primary" size="sm" fullWidth>Sign up</Button>
-            </Link>
+            {!isLoading && isAuthenticated ? (
+              <>
+                <Link href={dashboardPath} className="flex-1" onClick={() => setMobileOpen(false)}>
+                  <Button variant="primary" size="sm" fullWidth>My Portal</Button>
+                </Link>
+                <Button variant="outline" size="sm" className="flex-1" onClick={handleSignOut}>
+                  Sign out
+                </Button>
+              </>
+            ) : (
+              <>
+                <Link href="/login" className="flex-1" onClick={() => setMobileOpen(false)}>
+                  <Button variant="outline" size="sm" fullWidth>Log in</Button>
+                </Link>
+                <Link href="/signup" className="flex-1" onClick={() => setMobileOpen(false)}>
+                  <Button variant="primary" size="sm" fullWidth>Sign up</Button>
+                </Link>
+              </>
+            )}
           </div>
         </div>
       )}
