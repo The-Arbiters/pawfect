@@ -1,4 +1,5 @@
 import { a } from '@aws-amplify/backend';
+import { getPrescriptionUploadUrl } from '../functions/getPrescriptionUploadUrl/resource';
 
 /**
  * Marketplace Data Models (Pawfect).
@@ -31,6 +32,7 @@ export const marketplaceModels = {
       allow.owner().to(['create', 'read', 'update', 'delete']),
       allow.groups(['ADMIN']).to(['read', 'update', 'delete']),
     ]),
+
   CartItem: a
     .model({
       userId: a.string().required(),
@@ -40,6 +42,7 @@ export const marketplaceModels = {
     .authorization((allow) => [
       allow.owner().to(['create', 'read', 'update', 'delete']),
     ]),
+
   Order: a
     .model({
       buyerId: a.string().required(),
@@ -60,19 +63,21 @@ export const marketplaceModels = {
       allow.owner().to(['create', 'read']),
       allow.groups(['ADMIN']).to(['read', 'update', 'delete']),
     ]),
+
   OrderItem: a
     .model({
       orderId: a.string().required(),
       productId: a.string().required(),
       sellerId: a.string().required(),
       productName: a.string().required(), // snapshot at checkout
-      unitPrice: a.float().required(),    // snapshot at checkout
+      unitPrice: a.float().required(), // snapshot at checkout
       quantity: a.integer().required(),
     })
     .authorization((allow) => [
       allow.owner().to(['create', 'read']),
       allow.groups(['ADMIN']).to(['read', 'update', 'delete']),
     ]),
+
   PrescriptionRequest: a
     .model({
       buyerId: a.string().required(),
@@ -92,6 +97,7 @@ export const marketplaceModels = {
       allow.owner().to(['create', 'read']),
       allow.groups(['ADMIN']).to(['read', 'update', 'delete']),
     ]),
+
   PrescriptionOffer: a
     .model({
       requestId: a.string().required(),
@@ -107,4 +113,17 @@ export const marketplaceModels = {
       allow.groups(['ADMIN']).to(['read', 'update', 'delete']),
     ]),
 
+  getPrescriptionUploadUrl: a
+    .mutation()
+    .arguments({
+      contentType: a.string(),
+    })
+    .returns(
+      a.customType({
+        uploadUrl: a.string().required(),
+        key: a.string().required(),
+      })
+    )
+    .authorization((allow) => [allow.authenticated()])
+    .handler(a.handler.function(getPrescriptionUploadUrl)),
 };

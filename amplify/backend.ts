@@ -6,6 +6,7 @@ import {
   productImages,
   prescriptionPhotos,
 } from './storage/resource';
+import { getPrescriptionUploadUrl } from './functions/getPrescriptionUploadUrl/resource';
 
 /**
  * @see https://docs.amplify.aws/react/build-a-backend/ to add storage, functions, and more
@@ -16,6 +17,7 @@ export const backend = defineBackend({
   storage,
   productImages,
   prescriptionPhotos,
+  getPrescriptionUploadUrl,
 });
 
 const prescriptionCfnBucket =
@@ -32,4 +34,11 @@ prescriptionCfnBucket.lifecycleConfiguration = {
   ],
 };
 
+const uploadLambda = backend.getPrescriptionUploadUrl.resources.lambda;
+const prescriptionBucket = backend.prescriptionPhotos.resources.bucket;
 
+backend.getPrescriptionUploadUrl.addEnvironment(
+  'PRESCRIPTION_BUCKET_NAME',
+  prescriptionBucket.bucketName
+);
+prescriptionBucket.grantPut(uploadLambda, 'prescriptions/*');
