@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 import { Poppins, Inter } from "next/font/google";
+import AmplifyProvider from "@/components/providers/AmplifyProvider";
+import { AuthProvider } from "@/context/AuthContext";
+import { ToastProvider } from "@/lib/context/ToastContext";
 import "./globals.css";
 
 const poppins = Poppins({
@@ -51,7 +54,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={`${poppins.variable} ${inter.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col bg-soft-white text-text">
-        {children}
+        <AmplifyProvider>
+          <AuthProvider>
+            <ToastProvider>{children}</ToastProvider>
+          </AuthProvider>
+        </AmplifyProvider>
       </body>
     </html>
   );
