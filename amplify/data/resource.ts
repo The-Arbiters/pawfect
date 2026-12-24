@@ -1,7 +1,11 @@
 import { type ClientSchema, a, defineData } from '@aws-amplify/backend';
+import { petModels } from './pet';
 
 /**
  * Pawfect Data Schema (AppSync GraphQL API + Amazon DynamoDB).
+ *
+ * Feature models can live in their own file and be spread in here
+ * (e.g. `petModels` from ./pet), so teammates' changes don't conflict.
  *
  * Feature 1 (`feat/auth-onboarding-rbac`):
  * - `AdminApproval`: queues newly registered service providers and merchants
@@ -11,6 +15,7 @@ import { type ClientSchema, a, defineData } from '@aws-amplify/backend';
  * - Only users in the `ADMIN` Cognito group can review, approve, or reject records.
  */
 const schema = a.schema({
+  ...petModels,
   AdminApproval: a
     .model({
       submittedByUserId: a.string().required(),
