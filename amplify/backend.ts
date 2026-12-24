@@ -1,6 +1,8 @@
 import { defineBackend } from '@aws-amplify/backend';
 import { auth } from './auth/resource';
 import { data } from './data/resource';
+import { placeOrder } from './functions/placeOrder/resource';
+
 import {
   storage,
   productImages,
@@ -18,6 +20,7 @@ export const backend = defineBackend({
   productImages,
   prescriptionPhotos,
   getPrescriptionUploadUrl,
+  placeOrder,
 });
 
 const prescriptionCfnBucket =
@@ -42,3 +45,16 @@ backend.getPrescriptionUploadUrl.addEnvironment(
   prescriptionBucket.bucketName
 );
 prescriptionBucket.grantPut(uploadLambda, 'prescriptions/*');
+const tables = backend.data.resources.tables;
+const placeOrderLambda = backend.placeOrder.resources.lambda;
+
+backend.placeOrder.addEnvironment('CART_ITEM_TABLE', tables['CartItem'].tableName);
+backend.placeOrder.addEnvironment('PRODUCT_TABLE', tables['Product'].tableName);
+backend.placeOrder.addEnvironment('ORDER_TABLE', tables['Order'].tableName);
+backend.placeOrder.addEnvironment('ORDER_ITEM_TABLE', tables['OrderItem'].tableName);
+
+tables['CartItem'].grantReadWriteData(placeOrderLambda);
+tables['Product'].grantReadWriteData(placeOrderLambda);
+tables['Order'].grantWriteData(placeOrderLambda);
+tables['OrderItem'].grantWriteData(placeOrderLambda);
+
