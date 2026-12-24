@@ -1,9 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { Menu, Bell, Search, ChevronDown, LogOut } from "lucide-react";
-import { signOut } from "aws-amplify/auth";
 import type { Role } from "@/lib/types";
 import { initials } from "@/lib/utils";
 
@@ -11,6 +10,7 @@ interface PortalHeaderProps {
   role?: Role;
   userName?: string;
   onMobileMenuOpen?: () => void;
+  onLogout?: () => void;
 }
 
 function getPageTitle(pathname: string): string {
@@ -23,16 +23,11 @@ function getPageTitle(pathname: string): string {
     .join(" ");
 }
 
-export default function PortalHeader({ role = "Pet parent", userName = "User", onMobileMenuOpen }: PortalHeaderProps) {
+export default function PortalHeader({ role = "Pet parent", userName = "User", onMobileMenuOpen, onLogout }: PortalHeaderProps) {
   const pathname = usePathname();
   const pageTitle = getPageTitle(pathname);
   const [notifOpen, setNotifOpen] = useState(false);
-  const router = useRouter();
-
-  const handleSignOut = async () => {
-    await signOut();
-    router.replace("/login");
-  };
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
   return (
     <header className="bg-white border-b border-line px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sticky top-0 z-30">
@@ -91,24 +86,40 @@ export default function PortalHeader({ role = "Pet parent", userName = "User", o
           )}
         </div>
 
-        {/* Avatar */}
-        <button className="flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-xl hover:bg-soft-white transition-colors">
-          <div className="w-8 h-8 rounded-full bg-oxford text-white text-xs font-bold flex items-center justify-center">
-            {initials(userName)}
-          </div>
-          <span className="text-sm font-medium text-oxford hidden sm:block">{userName.split(" ")[0]}</span>
-          <ChevronDown size={14} className="text-muted hidden sm:block" />
-        </button>
+        {/* Avatar & Account Menu */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setProfileMenuOpen(!profileMenuOpen)}
+            className="flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-xl hover:bg-soft-white transition-colors"
+          >
+            <div className="w-8 h-8 rounded-full bg-oxford text-white text-xs font-bold flex items-center justify-center">
+              {initials(userName)}
+            </div>
+            <span className="text-sm font-medium text-oxford hidden sm:block">{userName.split(" ")[0]}</span>
+            <ChevronDown size={14} className="text-muted hidden sm:block" />
+          </button>
 
-        {/* Sign out */}
-        <button
-          onClick={handleSignOut}
-          className="p-2 rounded-lg hover:bg-soft-white text-muted hover:text-red-600 transition-colors"
-          aria-label="Sign out"
-          title="Sign out"
-        >
-          <LogOut size={18} />
-        </button>
+          {profileMenuOpen && onLogout && (
+            <div className="absolute right-0 top-full mt-2 w-48 bg-white rounded-2xl shadow-xl border border-line overflow-hidden z-50 p-1.5">
+              <div className="px-3 py-2 border-b border-line mb-1">
+                <p className="text-xs font-bold text-oxford truncate">{userName}</p>
+                <p className="text-[11px] text-muted">{role}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileMenuOpen(false);
+                  onLogout();
+                }}
+                className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-red-600 hover:bg-red-50 transition-colors"
+              >
+                <LogOut size={14} />
+                Sign out
+              </button>
+            </div>
+          )}
+        </div>
       </div>
     </header>
   );
