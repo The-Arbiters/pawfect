@@ -1,5 +1,5 @@
 /**
- * Lambda entry point: Education Hub ADMIN routes (ADMIN role only; temporary, see EDUCATION_ADMIN_ROLE).
+ * Lambda entry point: Education Hub ADMIN routes (ADMIN role only, see EDUCATION_ADMIN_ROLE).
  *   POST /v1/education
  *   PUT  /v1/education/{contentId}
  *   GET  /v1/admin/education                    (proposed extension)

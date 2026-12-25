@@ -17,10 +17,8 @@ import { errorResponse, type HttpApiEvent, type HttpApiResponse } from './educat
 /**
  * The only role allowed to manage Education Hub articles.
  *
- * TODO(team approval): 'ADMIN' is TEMPORARY. It matches the Cognito group the
- * shared backend defines today, but the Interim Report names the role
- * SYSTEM_ADMIN (8.1.1) and mentions a `custom:role` claim (6.2.1). The team
- * has not yet approved the final role name or claim.
+ * 'ADMIN' is the team's permanent administrator role: the Cognito group
+ * defined in amplify/auth/resource.ts and used across the shared backend.
  *
  * Typed with the shared Role (a type-only import, so nothing is added to the
  * Lambda): if the team renames the role there, this line stops compiling.

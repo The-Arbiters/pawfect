@@ -27,7 +27,7 @@ function expectStatus(result: ReturnType<typeof getAdminIdentity>, status: numbe
 }
 
 describe('EDUCATION_ADMIN_ROLE', () => {
-  it('is the temporary shared group "ADMIN"', () => {
+  it('is the shared group "ADMIN"', () => {
     expect(EDUCATION_ADMIN_ROLE).toBe('ADMIN');
   });
 });

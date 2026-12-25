@@ -13,7 +13,7 @@ import { Code, Function as LambdaFunction, Runtime } from 'aws-cdk-lib/aws-lambd
 import { ApiStack } from '../../../../../api/stack';
 import {
   AMPLIFY_DEPLOYMENT_TYPE_CONTEXT_KEY,
-  TEMPORARY_ADMIN_ROLE_CLAIM,
+  ADMIN_ROLE_CLAIM,
   registerEducationBackend,
 } from '../../educationBackend';
 import { ADMIN_ROUTES, EDUCATION_ADMIN_ROLE_CLAIM_ENV, PUBLIC_ROUTES } from '../../lib/educationHandlers';
@@ -53,7 +53,7 @@ function buildBackend(deploymentType: string) {
     },
     {
       sharedApi: { httpApi, authorizer: httpApi.defaultAuthorizer },
-      adminRoleClaim: TEMPORARY_ADMIN_ROLE_CLAIM,
+      adminRoleClaim: ADMIN_ROLE_CLAIM,
       includeProposedRoutes: true,
     },
   );
@@ -118,7 +118,7 @@ describe.each(['sandbox', 'branch'])('Education on the real shared API (%s)', (d
     expect(JSON.stringify(educationRoutes.get(key).AuthorizerId)).toContain('CognitoAuthorizer');
   });
 
-  it('passes the temporary role claim to the admin Lambda', () => {
+  it('passes the role claim to the admin Lambda', () => {
     built.educationTemplate.hasResourceProperties('AWS::Lambda::Function', {
       Environment: { Variables: { [EDUCATION_ADMIN_ROLE_CLAIM_ENV]: 'cognito:groups' } },
     });

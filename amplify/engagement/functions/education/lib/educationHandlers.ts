@@ -85,9 +85,8 @@ export const EDUCATION_TABLE_NAME_ENV = 'EDUCATION_TABLE_NAME';
 
 /**
  * Name of the JWT claim that carries the user's role (for example
- * `cognito:groups` or `custom:role`). Admin Lambda only. Currently set to
- * TEMPORARY_ADMIN_ROLE_CLAIM (educationBackend.ts) until the team approves the
- * final role and claim.
+ * `cognito:groups` or `custom:role`). Admin Lambda only. Set from
+ * ADMIN_ROLE_CLAIM (educationBackend.ts).
  */
 export const EDUCATION_ADMIN_ROLE_CLAIM_ENV = 'EDUCATION_ADMIN_ROLE_CLAIM';
 
@@ -150,7 +149,7 @@ export function createPublicHandler(deps: PublicHandlerDependencies): HttpApiHan
 
 /**
  * Article management. Every route requires a verified identity with the
- * ADMIN role (temporary, see EDUCATION_ADMIN_ROLE). Order: route match → identity (401/403) → path → body →
+ * ADMIN role (see EDUCATION_ADMIN_ROLE). Order: route match → identity (401/403) → path → body →
  * service, so an unauthorized caller never reaches parsing or the database.
  * The admin ID always comes from the verified `sub` claim, never from input.
  */

@@ -50,18 +50,16 @@ export const AMPLIFY_DEPLOYMENT_TYPE_CONTEXT_KEY = 'amplify-backend-type';
 
 /**
  * PROVISIONAL: default role claim for the separate sandbox API only (SANDBOX
- * mode above). Shared mode never uses it; see TEMPORARY_ADMIN_ROLE_CLAIM.
+ * mode above). Shared mode never uses it; see ADMIN_ROLE_CLAIM.
  */
 export const SANDBOX_TEST_ADMIN_ROLE_CLAIM = 'cognito:groups';
 
 /**
- * TODO(team approval): TEMPORARY claim for the shared API integration.
- * It matches the Cognito groups the shared backend uses today. The Interim
- * Report mentions a `custom:role` claim instead (6.2.1), and the team has not
- * yet decided which one is final. See also EDUCATION_ADMIN_ROLE in
- * lib/educationAdminIdentity.ts.
+ * JWT claim that lists the user's Cognito groups, the same claim
+ * amplify/shared/auth.ts reads. The required group is EDUCATION_ADMIN_ROLE
+ * (lib/educationAdminIdentity.ts).
  */
-export const TEMPORARY_ADMIN_ROLE_CLAIM = 'cognito:groups';
+export const ADMIN_ROLE_CLAIM = 'cognito:groups';
 
 /** Key under `custom` in amplify_outputs.json; namespaced to avoid clashes. */
 export const EDUCATION_OUTPUT_KEY = 'education';

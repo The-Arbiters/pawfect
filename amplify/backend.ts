@@ -6,11 +6,8 @@ import { healthFn } from './booking/functions/health/resource';
 import { meFn } from './booking/functions/me/resource';
 import { ApiStack } from './api/stack';
 import { createBookingTables } from './booking/tables';
-import { registerEducationBackend } from './engagement/functions/education/educationBackend';
+import { ADMIN_ROLE_CLAIM, registerEducationBackend } from './engagement/functions/education/educationBackend';
 
-/**
- * @see https://docs.amplify.aws/react/build-a-backend/ to add storage, functions, and more
- */
 const backend = defineBackend({
   auth,
   data,
@@ -32,6 +29,13 @@ const { httpApi } = new ApiStack(apiStack, 'ApiStack', {
   userPoolClient: backend.auth.resources.userPoolClient,
 });
 
+// Education Hub: its own stack, table and Lambdas; routes attach to the shared API above.
+registerEducationBackend(backend, {
+  sharedApi: { httpApi, authorizer: httpApi.defaultAuthorizer },
+  adminRoleClaim: ADMIN_ROLE_CLAIM,
+  includeProposedRoutes: true,
+});
+
 backend.addOutput({
   custom: {
     apiUrl: httpApi.url!,
@@ -41,6 +45,3 @@ backend.addOutput({
     appointmentsTableName: bookingTables.appointmentsTable.tableName,
   },
 });
-
-// Education Hub: its own stack, table and Lambdas (plus a temporary API in sandbox).
-registerEducationBackend(backend);
