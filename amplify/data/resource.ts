@@ -1,7 +1,6 @@
 import { type ClientSchema, a, defineData } from '@aws-amplify/backend';
 import { marketplaceModels } from './marketplace.schema';
 
-
 /**
  * Pawfect Data Schema (AppSync GraphQL API + Amazon DynamoDB).
  *
@@ -47,7 +46,6 @@ const schema = a.schema({
       allow.groups(['ADMIN']).to(['create', 'read', 'update', 'delete']),
     ]),
   ...marketplaceModels,
-
 });
 
 export type Schema = ClientSchema<typeof schema>;

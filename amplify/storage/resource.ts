@@ -36,7 +36,6 @@ export const productImages = defineStorage({
   }),
 });
 
-
 /**
  * Private prescription photos bucket (Lambda-only).
  * - No client-side read/write rules.
