@@ -1,4 +1,3 @@
-import { QueryCommand } from '@aws-sdk/lib-dynamodb';
 import type {
   APIGatewayProxyEventV2,
   APIGatewayProxyEventV2WithJWTAuthorizer,
@@ -13,8 +12,8 @@ import {
   shouldResolveProvider,
   type RoutePolicy,
 } from '../auth/policies';
-import { GSI, TABLE_ENV } from '../constants';
-import { resolveRepoDeps, type RepoDeps } from '../db';
+import type { RepoDeps } from '../db';
+import { findByUserId } from '../repositories/providerRepo';
 import type { ProviderRecord, RequestContext } from '../types';
 
 /**
@@ -74,37 +73,17 @@ export interface HandlerResult {
   headers?: Record<string, string>;
 }
 
-/**
- * Default server-side provider lookup via Providers GSI-ByUser (zero table scans).
- */
 async function defaultResolveProviderByUser(
   userId: string,
   deps?: RepoDeps,
 ): Promise<ResolvedProviderSummary | null> {
-  const { docClient, tableName } = resolveRepoDeps(TABLE_ENV.PROVIDERS, deps);
-  const response = await docClient.send(
-    new QueryCommand({
-      TableName: tableName,
-      IndexName: GSI.PROVIDERS_BY_USER,
-      KeyConditionExpression: 'userId = :userId',
-      ExpressionAttributeValues: {
-        ':userId': userId,
-      },
-      Limit: 1,
-    }),
-  );
-
-  const item = response.Items?.[0] as ProviderRecord | undefined;
+  const item = await findByUserId(userId, deps);
   if (!item) {
     return null;
   }
 
-  return {
-    providerId: item.providerId,
-    tenantId: item.tenantId,
-    providerType: item.providerType,
-    status: item.status,
-  };
+  const { providerId, tenantId, providerType, status } = item;
+  return { providerId, tenantId, providerType, status };
 }
 
 function parseJsonBody(event: APIGatewayProxyEventV2): unknown {
@@ -229,19 +208,21 @@ export function withHandler<
 
       // Checkpoint 5: Run business handler & return standardized response
       const result = await handler({ ctx, body, query, params, event });
-      const response = json(result.statusCode ?? 200, result.data);
+      const statusCode = result.statusCode ?? 200;
+      // Lowercased so a custom Content-Type replaces ours instead of duplicating it.
+      const headers = Object.fromEntries(
+        Object.entries(result.headers ?? {}).map(([key, value]) => [
+          key.toLowerCase(),
+          value,
+        ]),
+      );
 
-      if (result.headers) {
-        return {
-          ...response,
-          headers: {
-            ...response.headers,
-            ...result.headers,
-          },
-        };
+      if (statusCode === 204) {
+        return { statusCode, headers, body: undefined };
       }
 
-      return response;
+      const response = json(statusCode, result.data);
+      return { ...response, headers: { ...response.headers, ...headers } };
     } catch (err) {
       return errorResponse(err, requestId);
     }
