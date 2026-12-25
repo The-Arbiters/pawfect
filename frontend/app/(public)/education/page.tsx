@@ -2,12 +2,16 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { Search, Clock, ArrowRight, Sparkles, AlertCircle, BookOpen, RotateCcw } from "lucide-react";
 import Button from "@/components/ui/Button";
 import Pill from "@/components/ui/Pill";
+import ClinicalDisclaimer from "./ClinicalDisclaimer";
 import {
   CATEGORY_DISPLAY,
+  categoryForSuggestion,
   EDUCATION_CATEGORIES,
+  EDUCATION_ERROR_MESSAGES,
   EducationApiError,
   listPublishedArticles,
   toArticleCard,
@@ -18,13 +22,6 @@ import {
 
 /** Wait this long after the last keystroke before searching. */
 const SEARCH_DEBOUNCE_MS = 300;
-
-const ERROR_MESSAGES: Record<EducationApiErrorCode, string> = {
-  NOT_CONFIGURED: "The Education Hub is not configured yet. Please try again later.",
-  NETWORK: "We couldn't reach the Education Hub. Check your connection and try again.",
-  HTTP: "The Education Hub is having trouble right now. Please try again.",
-  INVALID_RESPONSE: "We received an unexpected response. Please try again.",
-};
 
 /** The outcome of one request, tagged with the filters it was made for. */
 type LoadResult =
@@ -57,7 +54,7 @@ export default function EducationPage() {
           key,
           ok: true,
           cards: data.articles.map(toArticleCard),
-          // Topic names to search for (e.g. "Vaccines"), not category filter values.
+          // Everyday topic names (e.g. "Vaccines"); selectSuggestion turns them into categories.
           suggested: data.suggestedCategories.map((topic) => topic.trim()).filter((topic) => topic.length > 0),
         }),
       )
@@ -67,6 +64,16 @@ export default function EducationPage() {
       });
     return () => controller.abort();
   }, [selectedCategory, debouncedQuery, reloadCount]);
+
+  /** Shows the category a suggested topic belongs to, without the search that found nothing. */
+  function selectSuggestion(topic: string) {
+    const category = categoryForSuggestion(topic);
+    // A topic this page does not know yet is still useful as a plain search.
+    const search = category === undefined ? topic : "";
+    setSelectedCategory(category);
+    setSearchQuery(search);
+    setDebouncedQuery(search); // Apply at once: a click needs no typing delay.
+  }
 
   // Still loading if nothing has arrived yet for the current filters.
   const current = result !== null && result.key === requestKey ? result : null;
@@ -146,7 +153,7 @@ export default function EducationPage() {
           <div role="alert" className="max-w-xl mx-auto bg-white rounded-3xl border border-line shadow-sm p-8 text-center">
             <AlertCircle className="w-10 h-10 text-danger mx-auto mb-3" />
             <h2 className="font-heading font-bold text-oxford text-xl mb-2">Articles couldn&apos;t be loaded</h2>
-            <p className="text-sm text-muted leading-relaxed mb-6">{ERROR_MESSAGES[current.error]}</p>
+            <p className="text-sm text-muted leading-relaxed mb-6">{EDUCATION_ERROR_MESSAGES[current.error]}</p>
             <Button
               variant="primary"
               leftIcon={<RotateCcw className="w-4 h-4" />}
@@ -161,7 +168,7 @@ export default function EducationPage() {
         {current !== null && current.ok && current.cards.length === 0 && (
           <div className="max-w-xl mx-auto bg-white rounded-3xl border border-line shadow-sm p-8 text-center">
             <BookOpen className="w-10 h-10 text-deep-sky mx-auto mb-3" />
-            <h2 className="font-heading font-bold text-oxford text-xl mb-2">No articles found</h2>
+            <h2 className="font-heading font-bold text-oxford text-xl mb-2">No matching guides found</h2>
             <p className="text-sm text-muted leading-relaxed">
               {debouncedQuery
                 ? `Nothing matched "${debouncedQuery}". Try another search or browse a topic.`
@@ -172,11 +179,7 @@ export default function EducationPage() {
                 {current.suggested.map((topic) => (
                   <button
                     key={topic}
-                    onClick={() => {
-                      // Search for the topic across all categories; the debounced search runs as usual.
-                      setSelectedCategory(undefined);
-                      setSearchQuery(topic);
-                    }}
+                    onClick={() => selectSuggestion(topic)}
                     className="px-4 py-2 rounded-2xl text-sm font-semibold bg-white text-text hover:bg-cream/40 border border-line transition-all"
                   >
                     {topic}
@@ -193,7 +196,7 @@ export default function EducationPage() {
             {current.cards.map((article) => (
               <article
                 key={article.id}
-                className="bg-white rounded-3xl overflow-hidden border border-line shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col group"
+                className="relative bg-white rounded-3xl overflow-hidden border border-line shadow-sm hover:shadow-xl focus-within:ring-2 focus-within:ring-deep-sky transition-all duration-300 flex flex-col group"
               >
                 {/* Image Banner */}
                 <div className="relative h-52 w-full bg-soft-white overflow-hidden">
@@ -232,9 +235,16 @@ export default function EducationPage() {
 
                   <div className="mt-6 pt-4 border-t border-line flex items-center justify-between">
                     <span className="text-xs text-muted font-medium">{article.authorRole}</span>
-                    <button className="text-deep-sky font-bold text-sm flex items-center gap-1 group-hover:translate-x-1 transition-transform">
-                      Read article <ArrowRight className="w-4 h-4" />
-                    </button>
+                    {/* The invisible ::after layer covers the card, so clicking anywhere on it opens the article. */}
+                    <Link
+                      href={`/education/${encodeURIComponent(article.id)}`}
+                      aria-label={`Read article: ${article.title}`}
+                      className="text-deep-sky font-bold text-sm focus:outline-none after:absolute after:inset-0"
+                    >
+                      <span className="flex items-center gap-1 group-hover:translate-x-1 transition-transform">
+                        Read article <ArrowRight className="w-4 h-4" />
+                      </span>
+                    </Link>
                   </div>
                 </div>
               </article>
@@ -243,15 +253,7 @@ export default function EducationPage() {
         )}
 
         {/* Clinical Disclaimer Guardrail */}
-        <div className="mt-16 bg-cream/70 rounded-3xl p-6 sm:p-8 border border-cream flex items-start gap-4 max-w-4xl mx-auto">
-          <AlertCircle className="w-6 h-6 text-oxford shrink-0 mt-0.5" />
-          <div className="text-sm text-text leading-relaxed">
-            <h4 className="font-bold text-oxford mb-1">Clinical Information Disclaimer</h4>
-            <p>
-              Educational content published on Pawfect is intended solely for pet parent knowledge and preventive wellness awareness. It should never replace individual diagnostic judgment or treatment prescribed by a licensed, in-person veterinary practitioner.
-            </p>
-          </div>
-        </div>
+        <ClinicalDisclaimer />
       </div>
     </div>
   );
