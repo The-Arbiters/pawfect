@@ -71,6 +71,20 @@ export interface ProviderRecord {
   updatedAt: string;
 }
 
+/** Fields safe to return to unauthenticated callers. */
+export type PublicProviderRecord = Pick<
+  ProviderRecord,
+  | 'providerId'
+  | 'providerType'
+  | 'status'
+  | 'displayName'
+  | 'district'
+  | 'town'
+  | 'slotDurationMinutes'
+  | 'createdAt'
+  | 'updatedAt'
+>;
+
 export interface AvailabilityRuleRecord {
   pk: string; // PROV#<providerId>
   sk: string; // RULE#<MON..SUN>
@@ -99,7 +113,7 @@ export interface AvailabilityExceptionRecord {
 
 export interface AvailabilitySlotRecord {
   pk: string; // PROV#<providerId>
-  sk: string; // SLOT#<ISO+05:30>
+  sk: string; // SLOT#<canonical UTC ISO, e.g. 2026-12-25T03:30:00.000Z>
   providerId: string;
   tenantId: string;
   startAt: string;

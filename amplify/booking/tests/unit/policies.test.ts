@@ -104,6 +104,20 @@ describe('Layer 1: Route Policies (policies.ts)', () => {
     }
   });
 
+  it('rejects a GROOMER role paired with an approved VET profile', () => {
+    const mismatched = makeCtx({
+      groups: ['PET_OWNER', 'GROOMER'],
+      providerId: 'PROV_1',
+      tenantId: 'TEN_1',
+      providerType: 'VET',
+      providerStatus: 'APPROVED',
+    });
+
+    expect(() =>
+      evaluatePolicy(mismatched, POLICIES.APPROVED_PROVIDER),
+    ).toThrow('Provider role does not match profile type');
+  });
+
   it('allows an APPROVED VET on APPROVED_PROVIDER routes', () => {
     const approvedVet = makeCtx({
       groups: ['PET_OWNER', 'VET'],

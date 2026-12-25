@@ -100,7 +100,10 @@ export function evaluateRolePolicy(
  * Stage 2 (post-DB): Validates server-resolved provider profile & approval status.
  */
 export function evaluateProviderPolicy(
-  ctx: Pick<RequestContext, 'providerId' | 'providerStatus'>,
+  ctx: Pick<
+    RequestContext,
+    'groups' | 'providerId' | 'providerStatus' | 'providerType'
+  >,
   policy: RoutePolicy,
 ): void {
   if (policy.public) {
@@ -126,6 +129,14 @@ export function evaluateProviderPolicy(
       { status: ctx.providerStatus ?? null },
     );
   }
+
+  if (
+    policy.requireApprovedProvider &&
+    ctx.providerType &&
+    !ctx.groups.includes(ctx.providerType)
+  ) {
+    throw new ForbiddenError('Provider role does not match profile type');
+  }
 }
 
 /**
@@ -134,4 +145,20 @@ export function evaluateProviderPolicy(
 export function evaluatePolicy(ctx: RequestContext, policy: RoutePolicy): void {
   evaluateRolePolicy(ctx, policy);
   evaluateProviderPolicy(ctx, policy);
+}
+
+/**
+ * Record-level tenant authorization check:
+ * Grants access to a tenant's resources ONLY if the caller has a server-resolved
+ * tenantId matching the target AND their provider profile is APPROVED.
+ */
+export function hasApprovedTenantAccess(
+  ctx: RequestContext,
+  tenantId: string,
+): boolean {
+  return (
+    ctx.providerStatus === 'APPROVED' &&
+    Boolean(ctx.tenantId) &&
+    ctx.tenantId === tenantId
+  );
 }

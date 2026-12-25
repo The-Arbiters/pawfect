@@ -3,6 +3,7 @@ import { NotFoundError } from '../../../shared/errors';
 import { TABLE_ENV } from '../constants';
 import { resolveRepoDeps, type RepoDeps } from '../db';
 import type { RequestContext, TenantRecord } from '../types';
+import { hasApprovedTenantAccess } from '../auth/policies';
 
 /**
  * Fetches a Tenant record scoped to the caller's server-resolved tenantId.
@@ -13,8 +14,7 @@ export async function getTenant(
   tenantId: string,
   deps?: RepoDeps,
 ): Promise<TenantRecord> {
-  const isAllowed =
-    ctx.isAdmin || (Boolean(ctx.tenantId) && ctx.tenantId === tenantId);
+  const isAllowed = ctx.isAdmin || hasApprovedTenantAccess(ctx, tenantId);
 
   if (!isAllowed) {
     throw new NotFoundError('Tenant not found');

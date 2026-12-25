@@ -1,7 +1,12 @@
 import { GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
-import { ForbiddenError, NotFoundError } from '../../../shared/errors';
+import {
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from '../../../shared/errors';
 import { KEY_PREFIX, TABLE_ENV } from '../constants';
 import { resolveRepoDeps, type RepoDeps } from '../db';
+import { assertValidTimeRange, toCanonicalIso } from '../time';
 import type {
   AvailabilityExceptionRecord,
   AvailabilityRuleRecord,
@@ -44,6 +49,14 @@ function requireProviderId(ctx: RequestContext): string {
   return ctx.providerId;
 }
 
+/** Both bounds are required here, so a missing one is rejected too. */
+function normalizeSlotRange(range: Pick<SlotRangeInput, 'fromIso' | 'toIso'>) {
+  const fromIso = toCanonicalIso(range.fromIso, 'fromIso');
+  const toIso = toCanonicalIso(range.toIso, 'toIso');
+  assertValidTimeRange(fromIso, toIso);
+  return { fromIso, toIso };
+}
+
 /**
  * Lists all weekly availability rules (RULE#MON..RULE#SUN) for the authenticated provider.
  */
@@ -78,6 +91,9 @@ export async function listMyExceptions(
   deps?: RepoDeps,
 ): Promise<AvailabilityExceptionRecord[]> {
   const providerId = requireProviderId(ctx);
+  if (range?.fromDate && range.toDate && range.fromDate > range.toDate) {
+    throw new ValidationError('fromDate must not be after toDate');
+  }
   const { docClient, tableName } = resolveRepoDeps(TABLE_ENV.SLOTS, deps);
 
   const pk = buildProviderPk(providerId);
@@ -124,6 +140,7 @@ export async function listMySlots(
   deps?: RepoDeps,
 ): Promise<AvailabilitySlotRecord[]> {
   const providerId = requireProviderId(ctx);
+  const { fromIso, toIso } = normalizeSlotRange(range);
   const { docClient, tableName } = resolveRepoDeps(TABLE_ENV.SLOTS, deps);
 
   const response = await docClient.send(
@@ -132,8 +149,8 @@ export async function listMySlots(
       KeyConditionExpression: 'pk = :pk AND sk BETWEEN :from AND :to',
       ExpressionAttributeValues: {
         ':pk': buildProviderPk(providerId),
-        ':from': buildSlotSk(range.fromIso),
-        ':to': buildSlotSk(range.toIso),
+        ':from': buildSlotSk(fromIso),
+        ':to': buildSlotSk(toIso),
       },
     }),
   );
@@ -150,6 +167,7 @@ export async function getMySlot(
   deps?: RepoDeps,
 ): Promise<AvailabilitySlotRecord> {
   const providerId = requireProviderId(ctx);
+  const startAt = toCanonicalIso(startAtIso, 'startAt');
   const { docClient, tableName } = resolveRepoDeps(TABLE_ENV.SLOTS, deps);
 
   const response = await docClient.send(
@@ -157,7 +175,7 @@ export async function getMySlot(
       TableName: tableName,
       Key: {
         pk: buildProviderPk(providerId),
-        sk: buildSlotSk(startAtIso),
+        sk: buildSlotSk(startAt),
       },
     }),
   );
@@ -178,8 +196,17 @@ export async function listPublicOpenSlots(
   range: SlotRangeInput,
   deps?: RepoDeps,
 ): Promise<AvailabilitySlotRecord[]> {
-  const { docClient, tableName } = resolveRepoDeps(TABLE_ENV.SLOTS, deps);
+  const { fromIso, toIso } = normalizeSlotRange(range);
   const nowEpoch = range.nowEpochSeconds ?? Math.floor(Date.now() / 1000);
+  const nowIso = new Date(nowEpoch * 1000).toISOString();
+
+  // Past slots are never bookable.
+  const effectiveFrom = fromIso > nowIso ? fromIso : nowIso;
+  if (effectiveFrom > toIso) {
+    return [];
+  }
+
+  const { docClient, tableName } = resolveRepoDeps(TABLE_ENV.SLOTS, deps);
 
   const response = await docClient.send(
     new QueryCommand({
@@ -192,8 +219,8 @@ export async function listPublicOpenSlots(
       },
       ExpressionAttributeValues: {
         ':pk': buildProviderPk(providerId),
-        ':from': buildSlotSk(range.fromIso),
-        ':to': buildSlotSk(range.toIso),
+        ':from': buildSlotSk(effectiveFrom),
+        ':to': buildSlotSk(toIso),
         ':open': 'OPEN',
         ':nowEpoch': nowEpoch,
       },

@@ -353,3 +353,84 @@ describe('Layer 2: Request Middleware (withHandler.ts)', () => {
     }
   });
 });
+
+describe('Layer 2: default provider lookup and response shaping', () => {
+  const vetEvent = () =>
+    makeEvent({
+      claims: { sub: 'user-vet-a', 'cognito:groups': ['PET_OWNER', 'VET'] },
+    });
+
+  async function runWithSend(send: ReturnType<typeof vi.fn>) {
+    const inner = vi.fn();
+    const wrapped = withHandler(
+      {
+        policy: POLICIES.APPROVED_PROVIDER,
+        providerRepoDeps: { docClient: { send }, tableName: 'Providers' },
+      },
+      inner,
+    );
+    const res = await wrapped(vetEvent());
+    expect(inner).not.toHaveBeenCalled();
+    return res;
+  }
+
+  it('returns 403 PROVIDER_PROFILE_REQUIRED when no profile matches', async () => {
+    const send = vi.fn().mockResolvedValue({ Items: [] });
+    const res = await runWithSend(send);
+
+    expect(res.statusCode).toBe(403);
+    expect(parseResponseBody<{ error: { code: string } }>(res).error.code).toBe(
+      'PROVIDER_PROFILE_REQUIRED',
+    );
+    expect(send.mock.calls[0][0].input.ExpressionAttributeValues).toEqual({
+      ':userId': 'user-vet-a',
+    });
+  });
+
+  it.each([
+    [
+      'duplicate profiles',
+      vi.fn().mockResolvedValue({
+        Items: [APPROVED_VET_PROFILE, APPROVED_VET_PROFILE],
+      }),
+    ],
+    ['a DynamoDB error', vi.fn().mockRejectedValue(new Error('throttled'))],
+  ])('returns 500 INTERNAL_ERROR on %s', async (_label, send) => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const res = await runWithSend(send);
+      expect(res.statusCode).toBe(500);
+      expect(parseResponseBody<{ error: { code: string } }>(res).error.code).toBe(
+        'INTERNAL_ERROR',
+      );
+    } finally {
+      consoleSpy.mockRestore();
+    }
+  });
+
+  it('lowercases custom headers so content-type is never duplicated', async () => {
+    const wrapped = withHandler({ policy: POLICIES.PUBLIC }, () => ({
+      data: {},
+      headers: { 'Content-Type': 'application/problem+json', ETag: '"v1"' },
+    }));
+
+    const res = await wrapped(makeEvent());
+    expect(res.headers).toEqual({
+      'content-type': 'application/problem+json',
+      etag: '"v1"',
+    });
+  });
+
+  it('returns no body and no content-type on 204', async () => {
+    const wrapped = withHandler({ policy: POLICIES.PUBLIC }, () => ({
+      statusCode: 204,
+      data: null,
+      headers: { ETag: '"v2"' },
+    }));
+
+    const res = await wrapped(makeEvent());
+    expect(res.statusCode).toBe(204);
+    expect(res.body).toBeUndefined();
+    expect(res.headers).toEqual({ etag: '"v2"' });
+  });
+});
