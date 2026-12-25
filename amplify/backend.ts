@@ -6,6 +6,7 @@ import { healthFn } from './booking/functions/health/resource';
 import { meFn } from './booking/functions/me/resource';
 import { ApiStack } from './api/stack';
 import { createBookingTables } from './booking/tables';
+import { ADMIN_ROLE_CLAIM, registerEducationBackend } from './engagement/functions/education/educationBackend';
 
 const backend = defineBackend({
   auth,
@@ -26,6 +27,13 @@ const { httpApi } = new ApiStack(apiStack, 'ApiStack', {
   meFn: backend.meFn.resources.lambda,
   userPool: backend.auth.resources.userPool,
   userPoolClient: backend.auth.resources.userPoolClient,
+});
+
+// Education Hub: its own stack, table and Lambdas; routes attach to the shared API above.
+registerEducationBackend(backend, {
+  sharedApi: { httpApi, authorizer: httpApi.defaultAuthorizer },
+  adminRoleClaim: ADMIN_ROLE_CLAIM,
+  includeProposedRoutes: true,
 });
 
 backend.addOutput({

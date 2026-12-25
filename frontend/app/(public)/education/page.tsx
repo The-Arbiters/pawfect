@@ -1,108 +1,80 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Image from "next/image";
-import Link from "next/link";
-import { BookOpen, Search, Clock, ArrowRight, Sparkles, AlertCircle, Heart } from "lucide-react";
+import { Search, Clock, ArrowRight, Sparkles, AlertCircle, BookOpen, RotateCcw } from "lucide-react";
 import Button from "@/components/ui/Button";
 import Pill from "@/components/ui/Pill";
-import { petPhotos } from "@/lib/data/common";
+import {
+  CATEGORY_DISPLAY,
+  EDUCATION_CATEGORIES,
+  EducationApiError,
+  listPublishedArticles,
+  toArticleCard,
+  type ArticleCard,
+  type EducationApiErrorCode,
+  type EducationCategory,
+} from "@/lib/api/education";
 
-interface Article {
-  id: string;
-  category: "Wellness" | "Nutrition" | "Emergency" | "Training" | "Senior Care";
-  title: string;
-  excerpt: string;
-  readTime: string;
-  author: string;
-  authorRole: string;
-  image: string;
-  badgeTone: "blue" | "sky" | "yellow" | "green" | "purple";
-}
+/** Wait this long after the last keystroke before searching. */
+const SEARCH_DEBOUNCE_MS = 300;
 
-const articles: Article[] = [
-  {
-    id: "1",
-    category: "Wellness",
-    title: "Your puppy's first year: a complete medical & care guide",
-    excerpt: "Vaccinations schedule, dental checks, socialization windows, and nutritional milestones made clear for new pet parents.",
-    readTime: "6 min read",
-    author: "Dr. Raneth Perera",
-    authorRole: "Veterinary Surgeon",
-    image: petPhotos.puppy,
-    badgeTone: "blue",
-  },
-  {
-    id: "2",
-    category: "Nutrition",
-    title: "Building a bowl that is balanced, wholesome, and joyful",
-    excerpt: "Practical advice from Sri Lankan veterinary nutritionists on whole proteins, essential fats, and avoiding toxic local foods.",
-    readTime: "4 min read",
-    author: "Dr. Shalini Fernando",
-    authorRole: "Animal Nutritionist",
-    image: petPhotos.dog,
-    badgeTone: "yellow",
-  },
-  {
-    id: "3",
-    category: "Emergency",
-    title: "Know the urgent signs: when your pet needs immediate hospital care",
-    excerpt: "Calm, rapid checklist for heatstroke, toxic ingestion, bloat symptoms, and breathing distress in tropical climates.",
-    readTime: "5 min read",
-    author: "Emergency Care Unit",
-    authorRole: "Pawfect Clinical Board",
-    image: petPhotos.cat,
-    badgeTone: "purple",
-  },
-  {
-    id: "4",
-    category: "Training",
-    title: "Positive reinforcement foundations for urban dogs in Sri Lanka",
-    excerpt: "How to safely leash-train and socialize your dog around tropical city noises, traffic, and street dogs.",
-    readTime: "8 min read",
-    author: "Yasindu Bandara",
-    authorRole: "Behavior Specialist",
-    image: petPhotos.hero,
-    badgeTone: "green",
-  },
-  {
-    id: "5",
-    category: "Senior Care",
-    title: "Caring for your senior companion: joint comfort & cognitive health",
-    excerpt: "Gentle adjustments for dogs and cats aged 7+: orthopedic bedding, low-impact exercise, and early kidney care.",
-    readTime: "5 min read",
-    author: "Dr. Amara Silva",
-    authorRole: "Senior Vet Consultant",
-    image: petPhotos.dog,
-    badgeTone: "sky",
-  },
-  {
-    id: "6",
-    category: "Wellness",
-    title: "Preventative tick and parasite management in tropical weather",
-    excerpt: "Demystifying tick fever, spot-on treatments, flea collars, and routine blood screenings for Sri Lankan breeds.",
-    readTime: "7 min read",
-    author: "Dr. Raneth Perera",
-    authorRole: "Veterinary Surgeon",
-    image: petPhotos.puppy,
-    badgeTone: "blue",
-  },
-];
+const ERROR_MESSAGES: Record<EducationApiErrorCode, string> = {
+  NOT_CONFIGURED: "The Education Hub is not configured yet. Please try again later.",
+  NETWORK: "We couldn't reach the Education Hub. Check your connection and try again.",
+  HTTP: "The Education Hub is having trouble right now. Please try again.",
+  INVALID_RESPONSE: "We received an unexpected response. Please try again.",
+};
 
-const categories = ["All Topics", "Wellness", "Nutrition", "Emergency", "Training", "Senior Care"];
+/** The outcome of one request, tagged with the filters it was made for. */
+type LoadResult =
+  | { key: string; ok: true; cards: ArticleCard[]; suggested: string[] }
+  | { key: string; ok: false; error: EducationApiErrorCode };
 
 export default function EducationPage() {
-  const [selectedCategory, setSelectedCategory] = useState("All Topics");
+  const [selectedCategory, setSelectedCategory] = useState<EducationCategory | undefined>(undefined);
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [reloadCount, setReloadCount] = useState(0);
+  const [result, setResult] = useState<LoadResult | null>(null);
 
-  const filteredArticles = articles.filter((a) => {
-    const matchesCat = selectedCategory === "All Topics" || a.category === selectedCategory;
-    const matchesSearch =
-      a.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      a.excerpt.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      a.author.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesCat && matchesSearch;
-  });
+  // Search only after the user pauses typing, so we don't call the API on every key.
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(searchQuery.trim()), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  const requestKey = `${selectedCategory ?? ""}|${debouncedQuery}|${reloadCount}`;
+
+  // Fetch whenever the category, the (debounced) search or a retry changes.
+  // An older request is cancelled so its answer can never replace a newer one.
+  useEffect(() => {
+    const key = `${selectedCategory ?? ""}|${debouncedQuery}|${reloadCount}`;
+    const controller = new AbortController();
+    listPublishedArticles({ category: selectedCategory, q: debouncedQuery, signal: controller.signal })
+      .then((data) =>
+        setResult({
+          key,
+          ok: true,
+          cards: data.articles.map(toArticleCard),
+          // Topic names to search for (e.g. "Vaccines"), not category filter values.
+          suggested: data.suggestedCategories.map((topic) => topic.trim()).filter((topic) => topic.length > 0),
+        }),
+      )
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setResult({ key, ok: false, error: error instanceof EducationApiError ? error.code : "NETWORK" });
+      });
+    return () => controller.abort();
+  }, [selectedCategory, debouncedQuery, reloadCount]);
+
+  // Still loading if nothing has arrived yet for the current filters.
+  const current = result !== null && result.key === requestKey ? result : null;
+
+  const categoryPills: Array<{ value: EducationCategory | undefined; label: string }> = [
+    { value: undefined, label: "All Topics" },
+    ...EDUCATION_CATEGORIES.map((value) => ({ value, label: CATEGORY_DISPLAY[value].label })),
+  ];
 
   return (
     <div className="min-h-screen bg-soft-white py-10">
@@ -128,6 +100,7 @@ export default function EducationPage() {
               placeholder="Search topics: vaccines, diet, tick fever, puppies..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Search articles"
               className="w-full pl-12 pr-4 py-4 rounded-2xl bg-white text-oxford placeholder-oxford/40 border border-line focus:outline-none focus:ring-2 focus:ring-deep-sky shadow-sm text-sm"
             />
           </div>
@@ -135,70 +108,139 @@ export default function EducationPage() {
 
         {/* Categories Pills */}
         <div className="flex items-center justify-center gap-2 overflow-x-auto pb-4 mb-10 scrollbar-none">
-          {categories.map((cat) => (
+          {categoryPills.map((cat) => (
             <button
-              key={cat}
-              onClick={() => setSelectedCategory(cat)}
+              key={cat.label}
+              onClick={() => setSelectedCategory(cat.value)}
+              aria-pressed={selectedCategory === cat.value}
               className={`px-5 py-2.5 rounded-2xl text-sm font-semibold transition-all whitespace-nowrap ${
-                selectedCategory === cat
+                selectedCategory === cat.value
                   ? "bg-oxford text-white shadow-md shadow-oxford/20"
                   : "bg-white text-text hover:bg-cream/40 border border-line"
               }`}
             >
-              {cat}
+              {cat.label}
             </button>
           ))}
         </div>
 
-        {/* Articles Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-          {filteredArticles.map((article) => (
-            <article
-              key={article.id}
-              className="bg-white rounded-3xl overflow-hidden border border-line shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col group"
+        {/* Loading */}
+        {current === null && (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8" aria-busy="true" aria-label="Loading articles">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="bg-white rounded-3xl overflow-hidden border border-line shadow-sm animate-pulse">
+                <div className="h-52 w-full bg-line/60" />
+                <div className="p-6 space-y-3">
+                  <div className="h-3 w-1/3 rounded bg-line/70" />
+                  <div className="h-5 w-4/5 rounded bg-line/70" />
+                  <div className="h-3 w-full rounded bg-line/50" />
+                  <div className="h-3 w-2/3 rounded bg-line/50" />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Error */}
+        {current !== null && !current.ok && (
+          <div role="alert" className="max-w-xl mx-auto bg-white rounded-3xl border border-line shadow-sm p-8 text-center">
+            <AlertCircle className="w-10 h-10 text-danger mx-auto mb-3" />
+            <h2 className="font-heading font-bold text-oxford text-xl mb-2">Articles couldn&apos;t be loaded</h2>
+            <p className="text-sm text-muted leading-relaxed mb-6">{ERROR_MESSAGES[current.error]}</p>
+            <Button
+              variant="primary"
+              leftIcon={<RotateCcw className="w-4 h-4" />}
+              onClick={() => setReloadCount((n) => n + 1)}
             >
-              {/* Image Banner */}
-              <div className="relative h-52 w-full bg-soft-white overflow-hidden">
-                <Image
-                  src={article.image}
-                  alt={article.title}
-                  fill
-                  className="object-cover group-hover:scale-105 transition-transform duration-500"
-                />
-                <div className="absolute top-4 left-4">
-                  <Pill color={article.badgeTone} size="sm">
-                    {article.category}
-                  </Pill>
-                </div>
-              </div>
+              Try again
+            </Button>
+          </div>
+        )}
 
-              {/* Content */}
-              <div className="p-6 flex-1 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center gap-2 text-xs text-muted mb-2 font-medium">
-                    <Clock className="w-3.5 h-3.5 text-deep-sky" />
-                    <span>{article.readTime}</span>
-                    <span>•</span>
-                    <span className="text-oxford font-semibold">{article.author}</span>
-                  </div>
-                  <h3 className="font-heading font-bold text-oxford text-xl leading-snug group-hover:text-deep-sky transition-colors mb-3">
-                    {article.title}
-                  </h3>
-                  <p className="text-sm text-muted leading-relaxed line-clamp-3">
-                    {article.excerpt}
-                  </p>
-                </div>
-
-                <div className="mt-6 pt-4 border-t border-line flex items-center justify-between">
-                  <span className="text-xs text-muted font-medium">{article.authorRole}</span>
-                  <button className="text-deep-sky font-bold text-sm flex items-center gap-1 group-hover:translate-x-1 transition-transform">
-                    Read article <ArrowRight className="w-4 h-4" />
+        {/* Empty */}
+        {current !== null && current.ok && current.cards.length === 0 && (
+          <div className="max-w-xl mx-auto bg-white rounded-3xl border border-line shadow-sm p-8 text-center">
+            <BookOpen className="w-10 h-10 text-deep-sky mx-auto mb-3" />
+            <h2 className="font-heading font-bold text-oxford text-xl mb-2">No articles found</h2>
+            <p className="text-sm text-muted leading-relaxed">
+              {debouncedQuery
+                ? `Nothing matched "${debouncedQuery}". Try another search or browse a topic.`
+                : "There are no articles in this topic yet. Try another topic."}
+            </p>
+            {current.suggested.length > 0 && (
+              <div className="mt-6 flex flex-wrap justify-center gap-2">
+                {current.suggested.map((topic) => (
+                  <button
+                    key={topic}
+                    onClick={() => {
+                      // Search for the topic across all categories; the debounced search runs as usual.
+                      setSelectedCategory(undefined);
+                      setSearchQuery(topic);
+                    }}
+                    className="px-4 py-2 rounded-2xl text-sm font-semibold bg-white text-text hover:bg-cream/40 border border-line transition-all"
+                  >
+                    {topic}
                   </button>
-                </div>
+                ))}
               </div>
-            </article>
-          ))}
-        </div>
+            )}
+          </div>
+        )}
+
+        {/* Articles Grid */}
+        {current !== null && current.ok && current.cards.length > 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+            {current.cards.map((article) => (
+              <article
+                key={article.id}
+                className="bg-white rounded-3xl overflow-hidden border border-line shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col group"
+              >
+                {/* Image Banner */}
+                <div className="relative h-52 w-full bg-soft-white overflow-hidden">
+                  <Image
+                    src={article.image}
+                    alt={article.title}
+                    fill
+                    sizes="(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 100vw"
+                    className="object-cover group-hover:scale-105 transition-transform duration-500"
+                  />
+                  <div className="absolute top-4 left-4">
+                    <Pill color={article.badgeTone} size="sm">
+                      {article.categoryLabel}
+                    </Pill>
+                  </div>
+                </div>
+
+                {/* Content */}
+                <div className="p-6 flex-1 flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center gap-2 text-xs text-muted mb-2 font-medium">
+                      {article.readTime && (
+                        <>
+                          <Clock className="w-3.5 h-3.5 text-deep-sky" />
+                          <span>{article.readTime}</span>
+                          <span>•</span>
+                        </>
+                      )}
+                      <span className="text-oxford font-semibold">{article.author}</span>
+                    </div>
+                    <h3 className="font-heading font-bold text-oxford text-xl leading-snug group-hover:text-deep-sky transition-colors mb-3">
+                      {article.title}
+                    </h3>
+                    <p className="text-sm text-muted leading-relaxed line-clamp-3">{article.excerpt}</p>
+                  </div>
+
+                  <div className="mt-6 pt-4 border-t border-line flex items-center justify-between">
+                    <span className="text-xs text-muted font-medium">{article.authorRole}</span>
+                    <button className="text-deep-sky font-bold text-sm flex items-center gap-1 group-hover:translate-x-1 transition-transform">
+                      Read article <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
 
         {/* Clinical Disclaimer Guardrail */}
         <div className="mt-16 bg-cream/70 rounded-3xl p-6 sm:p-8 border border-cream flex items-start gap-4 max-w-4xl mx-auto">
