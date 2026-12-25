@@ -41,9 +41,24 @@ export function isEducationCategory(value: unknown): value is EducationCategory 
   return typeof value === "string" && (EDUCATION_CATEGORIES as readonly string[]).includes(value);
 }
 
+/**
+ * The API suggests everyday topic names when nothing matches. Each one belongs
+ * to an official category; two of them share "Emergency & Nutrition".
+ */
+const SUGGESTION_CATEGORY: ReadonlyMap<string, EducationCategory> = new Map([
+  ["Vaccines", "VACCINATION"],
+  ["Emergency First Aid", "EMERGENCY_NUTRITION"],
+  ["Nutrition", "EMERGENCY_NUTRITION"],
+]);
+
+/** The category a suggested topic stands for, or undefined if it is not a known topic. */
+export function categoryForSuggestion(topic: string): EducationCategory | undefined {
+  return SUGGESTION_CATEGORY.get(topic.trim());
+}
+
 // ─── API types ────────────────────────────────────────────────────────────────
 
-/** A published article as GET /v1/education returns it. */
+/** A published article, as both public routes return it. */
 export interface PublicEducationArticle {
   contentId: string;
   status: string;
@@ -80,8 +95,16 @@ export interface ArticleCard {
   image: string;
 }
 
-/** Why a request failed. The page picks a message from the code. */
+/** Why a request failed. The pages pick a message from the code. */
 export type EducationApiErrorCode = "NOT_CONFIGURED" | "NETWORK" | "HTTP" | "INVALID_RESPONSE";
+
+/** What visitors read for each failure. */
+export const EDUCATION_ERROR_MESSAGES: Record<EducationApiErrorCode, string> = {
+  NOT_CONFIGURED: "The Education Hub is not configured yet. Please try again later.",
+  NETWORK: "We couldn't reach the Education Hub. Check your connection and try again.",
+  HTTP: "The Education Hub is having trouble right now. Please try again.",
+  INVALID_RESPONSE: "We received an unexpected response. Please try again.",
+};
 
 export class EducationApiError extends Error {
   readonly code: EducationApiErrorCode;
@@ -116,34 +139,32 @@ export interface ListPublishedQuery {
 
 /** GET /v1/education with optional category and search text. */
 export async function listPublishedArticles(query: ListPublishedQuery = {}): Promise<PublishedArticleList> {
-  const baseUrl = getEducationApiUrl();
-  if (baseUrl === undefined) throw new EducationApiError("NOT_CONFIGURED");
-
   const params = new URLSearchParams();
   if (query.category) params.set("category", query.category);
   const q = query.q?.trim();
   if (q) params.set("q", q);
   const search = params.toString();
 
-  let response: Response;
-  try {
-    response = await fetch(`${baseUrl}/v1/education${search ? `?${search}` : ""}`, {
-      method: "GET",
-      headers: { accept: "application/json" },
-      cache: "no-store",
-      signal: query.signal,
-    });
-  } catch (error) {
-    // Let the caller see aborts as aborts, so it can ignore them.
-    if (error instanceof DOMException && error.name === "AbortError") throw error;
-    throw new EducationApiError("NETWORK");
-  }
-
-  if (!response.ok) throw new EducationApiError("HTTP", response.status);
-
-  const data: unknown = await response.json().catch(() => undefined);
+  const data = await getJson(`/v1/education${search ? `?${search}` : ""}`, query.signal);
   if (!isPublishedArticleList(data)) throw new EducationApiError("INVALID_RESPONSE");
   return data;
+}
+
+/**
+ * GET /v1/education/{contentId}: one published article with its full text.
+ *
+ * An unknown or archived article fails with code "HTTP" and status 404 (the
+ * API does not say which), so the caller can tell it apart from other errors.
+ */
+export async function getPublishedArticle(
+  contentId: string,
+  signal?: AbortSignal,
+): Promise<PublicEducationArticle> {
+  const data = await getJson(`/v1/education/${encodeURIComponent(contentId)}`, signal);
+  // The API wraps the article: { "article": { ... } }.
+  const article = typeof data === "object" && data !== null ? (data as Record<string, unknown>).article : undefined;
+  if (!isPublicArticle(article)) throw new EducationApiError("INVALID_RESPONSE");
+  return article;
 }
 
 // ─── Conversion ───────────────────────────────────────────────────────────────
@@ -171,6 +192,29 @@ export function toArticleCard(article: PublicEducationArticle): ArticleCard {
 
 // ─── Private helpers ──────────────────────────────────────────────────────────
 
+/** One public GET request. Returns the JSON, or undefined if the body is not JSON. */
+async function getJson(path: string, signal?: AbortSignal): Promise<unknown> {
+  const baseUrl = getEducationApiUrl();
+  if (baseUrl === undefined) throw new EducationApiError("NOT_CONFIGURED");
+
+  let response: Response;
+  try {
+    response = await fetch(`${baseUrl}${path}`, {
+      method: "GET",
+      headers: { accept: "application/json" },
+      cache: "no-store",
+      signal,
+    });
+  } catch (error) {
+    // Let the caller see aborts as aborts, so it can ignore them.
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    throw new EducationApiError("NETWORK");
+  }
+
+  if (!response.ok) throw new EducationApiError("HTTP", response.status);
+  return response.json().catch(() => undefined);
+}
+
 function safeImageUrl(value: string | undefined): string | undefined {
   if (!value) return undefined;
   try {
@@ -189,21 +233,20 @@ function shorten(text: string, maxLength: number): string {
   return `${(lastSpace > maxLength / 2 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
 }
 
-/** Light shape check, so a wrong response shows the error state instead of crashing. */
+/** Light shape checks, so a wrong response shows the error state instead of crashing. */
+function isPublicArticle(value: unknown): value is PublicEducationArticle {
+  if (typeof value !== "object" || value === null) return false;
+  const { contentId, title, body, topicCategory } = value as Record<string, unknown>;
+  return (
+    typeof contentId === "string" &&
+    typeof title === "string" &&
+    typeof body === "string" &&
+    isEducationCategory(topicCategory)
+  );
+}
+
 function isPublishedArticleList(value: unknown): value is PublishedArticleList {
   if (typeof value !== "object" || value === null) return false;
   const { articles, suggestedCategories } = value as Record<string, unknown>;
-  return (
-    Array.isArray(articles) &&
-    Array.isArray(suggestedCategories) &&
-    articles.every(
-      (a) =>
-        typeof a === "object" &&
-        a !== null &&
-        typeof (a as Record<string, unknown>).contentId === "string" &&
-        typeof (a as Record<string, unknown>).title === "string" &&
-        typeof (a as Record<string, unknown>).body === "string" &&
-        isEducationCategory((a as Record<string, unknown>).topicCategory),
-    )
-  );
+  return Array.isArray(articles) && Array.isArray(suggestedCategories) && articles.every(isPublicArticle);
 }
