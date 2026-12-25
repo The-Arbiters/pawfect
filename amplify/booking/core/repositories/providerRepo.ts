@@ -2,14 +2,17 @@ import {
   GetCommand,
   QueryCommand,
   type QueryCommandInput,
+  type QueryCommandOutput,
 } from '@aws-sdk/lib-dynamodb';
 import { ForbiddenError, NotFoundError } from '../../../shared/errors';
 import { GSI, TABLE_ENV } from '../constants';
 import { resolveRepoDeps, type RepoDeps } from '../db';
+import { hasApprovedTenantAccess } from '../auth/policies';
 import type {
   ProviderRecord,
   ProviderStatus,
   ProviderType,
+  PublicProviderRecord,
   RequestContext,
 } from '../types';
 
@@ -18,6 +21,21 @@ export interface DiscoveryQueryInput {
   district: string;
   townPrefix?: string;
   limit?: number;
+}
+
+// Explicit allow-list: new ProviderRecord fields stay private by default.
+function toPublicProvider(record: ProviderRecord): PublicProviderRecord {
+  return {
+    providerId: record.providerId,
+    providerType: record.providerType,
+    status: record.status,
+    displayName: record.displayName,
+    district: record.district,
+    town: record.town,
+    slotDurationMinutes: record.slotDurationMinutes,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  };
 }
 
 /**
@@ -36,9 +54,14 @@ export async function findByUserId(
       ExpressionAttributeValues: {
         ':userId': userId,
       },
-      Limit: 1,
+      Limit: 2,
     }),
   );
+
+  // Picking one of several would pick a tenant at random, so fail closed.
+  if ((response.Items?.length ?? 0) > 1) {
+    throw new Error('Duplicate provider profiles detected for user');
+  }
 
   const item = response.Items?.[0] as ProviderRecord | undefined;
   return item ?? null;
@@ -51,7 +74,7 @@ export async function findByUserId(
 export async function getPublicProvider(
   providerId: string,
   deps?: RepoDeps,
-): Promise<ProviderRecord> {
+): Promise<PublicProviderRecord> {
   const { docClient, tableName } = resolveRepoDeps(TABLE_ENV.PROVIDERS, deps);
   const response = await docClient.send(
     new GetCommand({
@@ -65,7 +88,7 @@ export async function getPublicProvider(
     throw new NotFoundError('Provider not found');
   }
 
-  return item;
+  return toPublicProvider(item);
 }
 
 /**
@@ -93,7 +116,7 @@ export async function getScopedProvider(
   const isAllowed =
     ctx.isAdmin ||
     item.userId === ctx.userId ||
-    (Boolean(ctx.tenantId) && item.tenantId === ctx.tenantId);
+    hasApprovedTenantAccess(ctx, item.tenantId);
 
   if (!isAllowed) {
     throw new NotFoundError('Provider not found');
@@ -109,9 +132,9 @@ export async function listByTenant(
   ctx: RequestContext,
   deps?: RepoDeps,
 ): Promise<ProviderRecord[]> {
-  if (!ctx.tenantId) {
+  if (!ctx.tenantId || !hasApprovedTenantAccess(ctx, ctx.tenantId)) {
     throw new ForbiddenError(
-      'Tenant context is required to list clinic providers',
+      'Approved tenant context is required to list clinic providers',
     );
   }
 
@@ -146,21 +169,29 @@ export async function listByStatus(
   }
 
   const { docClient, tableName } = resolveRepoDeps(TABLE_ENV.PROVIDERS, deps);
-  const response = await docClient.send(
-    new QueryCommand({
-      TableName: tableName,
-      IndexName: GSI.PROVIDERS_BY_STATUS,
-      KeyConditionExpression: '#status = :status',
-      ExpressionAttributeNames: {
-        '#status': 'status',
-      },
-      ExpressionAttributeValues: {
-        ':status': status,
-      },
-    }),
-  );
+  const providers: ProviderRecord[] = [];
+  let startKey: Record<string, unknown> | undefined;
 
-  return (response.Items ?? []) as ProviderRecord[];
+  do {
+    const response: QueryCommandOutput = await docClient.send(
+      new QueryCommand({
+        TableName: tableName,
+        IndexName: GSI.PROVIDERS_BY_STATUS,
+        KeyConditionExpression: '#status = :status',
+        ExpressionAttributeNames: {
+          '#status': 'status',
+        },
+        ExpressionAttributeValues: {
+          ':status': status,
+        },
+        ExclusiveStartKey: startKey,
+      }),
+    );
+    providers.push(...((response.Items ?? []) as ProviderRecord[]));
+    startKey = response.LastEvaluatedKey;
+  } while (startKey);
+
+  return providers;
 }
 
 /**
@@ -170,7 +201,7 @@ export async function listByStatus(
 export async function queryDiscovery(
   input: DiscoveryQueryInput,
   deps?: RepoDeps,
-): Promise<ProviderRecord[]> {
+): Promise<PublicProviderRecord[]> {
   const normalizedDistrict = input.district.trim().toUpperCase();
   const normalizedTown = input.townPrefix?.trim().toUpperCase();
 
@@ -195,5 +226,7 @@ export async function queryDiscovery(
   };
 
   const response = await docClient.send(new QueryCommand(params));
-  return (response.Items ?? []) as ProviderRecord[];
+  return ((response.Items ?? []) as ProviderRecord[])
+    .filter((item) => item.status === 'APPROVED')
+    .map(toPublicProvider);
 }

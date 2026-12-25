@@ -2,11 +2,14 @@ import {
   GetCommand,
   QueryCommand,
   type QueryCommandInput,
+  type QueryCommandOutput,
 } from '@aws-sdk/lib-dynamodb';
 import { ForbiddenError, NotFoundError } from '../../../shared/errors';
 import { GSI, TABLE_ENV } from '../constants';
 import { resolveRepoDeps, type RepoDeps } from '../db';
 import type { AppointmentRecord, RequestContext } from '../types';
+import { hasApprovedTenantAccess } from '../auth/policies';
+import { assertValidTimeRange, toCanonicalIso } from '../time';
 
 export interface AppointmentTimeRange {
   fromIso?: string;
@@ -25,7 +28,7 @@ function canAccessAppointment(
   return (
     ctx.isAdmin ||
     item.ownerId === ctx.userId ||
-    (Boolean(ctx.tenantId) && item.tenantId === ctx.tenantId)
+    hasApprovedTenantAccess(ctx, item.tenantId)
   );
 }
 
@@ -41,17 +44,18 @@ function buildStartAtQuery(
 ): QueryCommandInput {
   let keyCondition = `${pkAttr} = :pk`;
   const values: Record<string, unknown> = { ':pk': pkValue };
+  const { fromIso, toIso } = assertValidTimeRange(range?.fromIso, range?.toIso);
 
-  if (range?.fromIso && range?.toIso) {
+  if (fromIso && toIso) {
     keyCondition += ' AND startAt BETWEEN :fromIso AND :toIso';
-    values[':fromIso'] = range.fromIso;
-    values[':toIso'] = range.toIso;
-  } else if (range?.fromIso) {
+    values[':fromIso'] = fromIso;
+    values[':toIso'] = toIso;
+  } else if (fromIso) {
     keyCondition += ' AND startAt >= :fromIso';
-    values[':fromIso'] = range.fromIso;
-  } else if (range?.toIso) {
+    values[':fromIso'] = fromIso;
+  } else if (toIso) {
     keyCondition += ' AND startAt <= :toIso';
-    values[':toIso'] = range.toIso;
+    values[':toIso'] = toIso;
   }
 
   return {
@@ -117,9 +121,9 @@ export async function listMyProviderAppointments(
   range?: AppointmentTimeRange,
   deps?: RepoDeps,
 ): Promise<AppointmentRecord[]> {
-  if (!ctx.providerId) {
+  if (!ctx.providerId || ctx.providerStatus !== 'APPROVED') {
     throw new ForbiddenError(
-      'Provider context is required to list provider appointments',
+      'Approved provider context is required to list provider appointments',
     );
   }
 
@@ -144,9 +148,9 @@ export async function listMyTenantAppointments(
   range?: AppointmentTimeRange,
   deps?: RepoDeps,
 ): Promise<AppointmentRecord[]> {
-  if (!ctx.tenantId) {
+  if (!ctx.tenantId || !hasApprovedTenantAccess(ctx, ctx.tenantId)) {
     throw new ForbiddenError(
-      'Tenant context is required to list clinic appointments',
+      'Approved tenant context is required to list clinic appointments',
     );
   }
 
@@ -179,13 +183,23 @@ export async function listAppointmentsByPet(
     GSI.APPOINTMENTS_BY_PET,
     'petId',
     petId,
-    range,
+    // DynamoDB's Limit counts rows before authorization, so apply it below instead.
+    { ...range, limit: undefined },
   );
+  const limit = range?.limit;
+  const authorized: AppointmentRecord[] = [];
+  let startKey: Record<string, unknown> | undefined;
 
-  const response = await docClient.send(new QueryCommand(params));
-  const items = (response.Items ?? []) as AppointmentRecord[];
+  do {
+    const response: QueryCommandOutput = await docClient.send(
+      new QueryCommand({ ...params, ExclusiveStartKey: startKey }),
+    );
+    const items = (response.Items ?? []) as AppointmentRecord[];
+    authorized.push(...items.filter((item) => canAccessAppointment(ctx, item)));
+    startKey = response.LastEvaluatedKey;
+  } while (startKey && (limit === undefined || authorized.length < limit));
 
-  return items.filter((item) => canAccessAppointment(ctx, item));
+  return authorized.slice(0, limit);
 }
 
 /**
@@ -197,6 +211,7 @@ export async function listExpiredHolds(
   limit = 50,
   deps?: RepoDeps,
 ): Promise<AppointmentRecord[]> {
+  const before = toCanonicalIso(beforeIso, 'beforeIso');
   const { docClient, tableName } = resolveRepoDeps(TABLE_ENV.APPOINTMENTS, deps);
   const response = await docClient.send(
     new QueryCommand({
@@ -206,7 +221,7 @@ export async function listExpiredHolds(
         'holdStatus = :holdStatus AND holdExpiresAt <= :beforeIso',
       ExpressionAttributeValues: {
         ':holdStatus': 'AWAITING_PAYMENT',
-        ':beforeIso': beforeIso,
+        ':beforeIso': before,
       },
       Limit: limit,
     }),
