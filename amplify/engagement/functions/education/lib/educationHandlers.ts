@@ -49,8 +49,8 @@ export const EDUCATION_ROUTES = {
   GET_PUBLISHED: 'GET /v1/education/{contentId}',
   CREATE: 'POST /v1/education',
   UPDATE: 'PUT /v1/education/{contentId}',
-  // PROPOSED EXTENSIONS: not in Blueprint v2. Attached to the shared HTTP
-  // API, but team approval is still pending.
+  // PROPOSED EXTENSIONS: not in Blueprint v2. Team-approved and attached to
+  // the shared HTTP API.
   LIST_ALL: 'GET /v1/admin/education',
   ARCHIVE: 'POST /v1/education/{contentId}/archive',
   REPUBLISH: 'POST /v1/education/{contentId}/republish',
@@ -58,7 +58,7 @@ export const EDUCATION_ROUTES = {
 
 export type EducationRouteKey = (typeof EDUCATION_ROUTES)[keyof typeof EDUCATION_ROUTES];
 
-/** The three routes that still need team approval (see EDUCATION_ROUTES). */
+/** The three team-approved routes beyond Blueprint v2 (see EDUCATION_ROUTES). */
 export const PROPOSED_EXTENSION_ROUTES: readonly EducationRouteKey[] = [
   EDUCATION_ROUTES.LIST_ALL,
   EDUCATION_ROUTES.ARCHIVE,
@@ -186,14 +186,14 @@ export function createAdminHandler(deps: AdminHandlerDependencies): HttpApiHandl
           return toResponse(result, 200, (article) => ({ article }));
         }
 
-        // Proposed extension: team approval pending.
+        // Proposed extension (team-approved).
         case EDUCATION_ROUTES.LIST_ALL: {
           // The service already returns the articles newest first.
           const result = await service.listAll();
           return toResponse(result, 200, (articles) => ({ articles }));
         }
 
-        // Proposed extension: team approval pending. Body ignored.
+        // Proposed extension (team-approved). Body ignored.
         case EDUCATION_ROUTES.ARCHIVE: {
           const contentId = readContentId(event);
           if (contentId === undefined) return errorResponse(404, 'NOT_FOUND');
@@ -201,7 +201,7 @@ export function createAdminHandler(deps: AdminHandlerDependencies): HttpApiHandl
           return toResponse(result, 200, (article) => ({ article }));
         }
 
-        // Proposed extension: team approval pending. Body ignored.
+        // Proposed extension (team-approved). Body ignored.
         case EDUCATION_ROUTES.REPUBLISH: {
           const contentId = readContentId(event);
           if (contentId === undefined) return errorResponse(404, 'NOT_FOUND');

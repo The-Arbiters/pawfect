@@ -5,7 +5,7 @@
  *   GET  /v1/admin/education                    (proposed extension)
  *   POST /v1/education/{contentId}/archive      (proposed extension)
  *   POST /v1/education/{contentId}/republish    (proposed extension)
- * The three proposed extensions are wired, but team approval is still pending.
+ * The three proposed extensions are not in Blueprint v2; the team approved them.
  *
  * Runs once per Lambda instance: creates the DynamoDB client (no network
  * call) and the service. Throws at startup (fails closed) if

@@ -63,8 +63,8 @@ export interface EducationRoutesOptions {
   authorizer: IHttpRouteAuthorizer;
   /**
    * Register the three proposed extension routes (GET /v1/admin/education,
-   * archive, republish). Team approval is pending, so the default is
-   * false and amplify/backend.ts enables them explicitly.
+   * archive, republish). Team-approved. The default is false, so
+   * amplify/backend.ts enables them explicitly.
    */
   includeProposedRoutes?: boolean;
 }

@@ -93,7 +93,7 @@ export interface EducationBackendOptions {
   adminRoleClaim?: string;
   /**
    * Register the three proposed extension routes. Shared mode: default false
-   * (team approval pending; backend.ts enables them). Sandbox mode: default true.
+   * (team-approved; backend.ts enables them). Sandbox mode: default true.
    */
   includeProposedRoutes?: boolean;
 }
