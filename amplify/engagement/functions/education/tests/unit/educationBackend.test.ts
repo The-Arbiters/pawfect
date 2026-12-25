@@ -358,6 +358,18 @@ describe('registerEducationBackend: shared API mode', () => {
     expect(backend.createdStackNames).toEqual([]);
   });
 
+  it('refuses to register without an authorizer, so admin routes are never public', () => {
+    const backend = new FakeBackend('branch');
+    const shared = buildSharedApi(backend, true);
+    expect(() =>
+      registerEducationBackend(backend, {
+        sharedApi: { httpApi: shared.httpApi, authorizer: undefined },
+        adminRoleClaim: 'cognito:groups',
+      }),
+    ).toThrow('sharedApi.authorizer is required');
+    expect(backend.createdStackNames).toEqual([]);
+  });
+
   it('uses the supplied role claim, not the sandbox default', () => {
     const { resources } = registerShared({ adminRoleClaim: 'custom:role' });
     expect(adminEnvironment(Template.fromStack(resources.stack))[EDUCATION_ADMIN_ROLE_CLAIM_ENV]).toBe(

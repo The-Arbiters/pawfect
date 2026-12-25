@@ -2,14 +2,13 @@
  * Education Hub HTTP API wiring (CDK definition only).
  *
  * Two pieces:
- * - createEducationSandboxApi: a TEMPORARY, Education-only HTTP API with a
- *   Cognito JWT authorizer, used only in `ampx sandbox` so Member 4 can test
- *   end to end. It is never created in branch or standalone deployments, so
- *   it never competes with the team's shared API.
- * - addEducationRoutes: attaches the Education routes to ANY HTTP API (the
- *   sandbox API now, the team's shared API later). Routes, integrations and
+ * - addEducationRoutes: attaches the Education routes to a given HTTP API. The
+ *   project uses the team's shared API (`pawfect-api`). Routes, integrations and
  *   Lambda permissions are created under the scope it is given (the
  *   Education stack), so Education depends on the API and never the reverse.
+ * - createEducationSandboxApi: a separate, Education-only HTTP API. Created
+ *   only in `ampx sandbox` when no shared API is passed, which
+ *   amplify/backend.ts no longer does.
  */
 import { Duration } from 'aws-cdk-lib';
 import {
@@ -60,12 +59,12 @@ export interface EducationSandboxApi {
 export interface EducationRoutesOptions {
   publicFunction: IFunction;
   adminFunction: IFunction;
-  /** JWT authorizer for the admin routes (the SYSTEM_ADMIN check is in the Lambda). */
+  /** JWT authorizer for the admin routes (the ADMIN role check is in the Lambda). */
   authorizer: IHttpRouteAuthorizer;
   /**
-   * Register the three proposed extension routes (GET /admin/education,
-   * archive, republish). They need team approval before shared integration,
-   * so the default is false.
+   * Register the three proposed extension routes (GET /v1/admin/education,
+   * archive, republish). Team approval is pending, so the default is
+   * false and amplify/backend.ts enables them explicitly.
    */
   includeProposedRoutes?: boolean;
 }
@@ -133,7 +132,7 @@ export function addEducationRoutes(
   return routes;
 }
 
-/** Splits "PUT /education/{contentId}" into HttpMethod.PUT and the path. */
+/** Splits "PUT /v1/education/{contentId}" into HttpMethod.PUT and the path. */
 export function parseRouteKey(routeKey: string): { method: HttpMethod; path: string } {
   const [methodText, path, ...rest] = routeKey.split(' ');
   const method = (HttpMethod as Record<string, string>)[methodText];

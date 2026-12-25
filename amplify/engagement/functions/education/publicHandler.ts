@@ -1,13 +1,13 @@
 /**
  * Lambda entry point: Education Hub PUBLIC routes.
- *   GET /education
- *   GET /education/{contentId}
+ *   GET /v1/education
+ *   GET /v1/education/{contentId}
  *
  * Runs once per Lambda instance: creates the DynamoDB client (no network
  * call) and the service, which are reused while the instance stays warm.
  * Throws at startup if EDUCATION_TABLE_NAME is not set.
  *
- * Task 2D registers this function, sets EDUCATION_TABLE_NAME and grants it
+ * The Education CDK code sets EDUCATION_TABLE_NAME and grants this function
  * READ-ONLY access to the table. All logic lives in lib/educationHandlers.ts.
  */
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';

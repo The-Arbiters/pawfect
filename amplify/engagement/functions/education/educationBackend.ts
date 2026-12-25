@@ -5,15 +5,17 @@
  * Education-specific (its stack, table, Lambda functions and routes) is
  * created here, so the shared entry point stays a one-line change.
  *
- * Three modes:
- * - SANDBOX (`ampx sandbox`, no sharedApi): a temporary Education-only HTTP
- *   API with a Cognito JWT authorizer on the EXISTING user pool and app
- *   client, all seven routes, the provisional sandbox role claim, and the API
- *   URL in amplify_outputs.json. For Member 4's independent testing only.
+ * Three modes. amplify/backend.ts uses SHARED for every deployment type; the
+ * other two only apply when no sharedApi is passed:
  * - SHARED (sharedApi given): routes are attached to the team's shared HTTP
- *   API and its authorizer. No API or authorizer is created here, and the
- *   admin role claim must be supplied explicitly. Proposed routes are off
- *   unless explicitly enabled.
+ *   API (`pawfect-api`) and its JWT authorizer. No API or authorizer is
+ *   created here, and the admin role claim must be supplied explicitly.
+ *   Proposed routes are off unless explicitly enabled.
+ * - SANDBOX (`ampx sandbox`, no sharedApi): a separate Education-only HTTP
+ *   API with a Cognito JWT authorizer on the EXISTING user pool and app
+ *   client, all seven routes, the provisional sandbox role claim, and its URL
+ *   under custom.education. Was used for independent testing before the
+ *   shared API existed.
  * - NONE (branch/standalone, no sharedApi): only the table and the two
  *   functions. No API, no authorizer, no role claim, no references to other
  *   stacks: nothing competes with the shared API.
@@ -47,13 +49,19 @@ export const EDUCATION_STACK_NAME = 'EducationStack';
 export const AMPLIFY_DEPLOYMENT_TYPE_CONTEXT_KEY = 'amplify-backend-type';
 
 /**
- * PROVISIONAL, SANDBOX TESTING ONLY. Lets Member 4 test admin routes with a
- * SYSTEM_ADMIN Cognito group created by hand in their own sandbox user pool.
- * It is NOT the final design: whether SYSTEM_ADMIN is a group or the
- * `custom:role` claim is open (Blueprint v2 conflict C6, auth owner), so it is
- * never applied outside sandbox deployments.
+ * PROVISIONAL: default role claim for the separate sandbox API only (SANDBOX
+ * mode above). Shared mode never uses it; see TEMPORARY_ADMIN_ROLE_CLAIM.
  */
 export const SANDBOX_TEST_ADMIN_ROLE_CLAIM = 'cognito:groups';
+
+/**
+ * TODO(team approval): TEMPORARY claim for the shared API integration.
+ * It matches the Cognito groups the shared backend uses today. The Interim
+ * Report mentions a `custom:role` claim instead (6.2.1), and the team has not
+ * yet decided which one is final. See also EDUCATION_ADMIN_ROLE in
+ * lib/educationAdminIdentity.ts.
+ */
+export const TEMPORARY_ADMIN_ROLE_CLAIM = 'cognito:groups';
 
 /** Key under `custom` in amplify_outputs.json; namespaced to avoid clashes. */
 export const EDUCATION_OUTPUT_KEY = 'education';
@@ -68,11 +76,16 @@ export type EducationBackendHost = Pick<BackendBase, 'createStack' | 'addOutput'
 /** The team's shared HTTP API and the authorizer its protected routes use. */
 export interface SharedEducationApi {
   httpApi: IHttpApi;
-  authorizer: IHttpRouteAuthorizer;
+  /**
+   * JWT authorizer for the admin routes, normally the shared API's
+   * `defaultAuthorizer`. CDK types that property as optional, so a missing
+   * value is accepted here but rejected at registration (fails closed).
+   */
+  authorizer: IHttpRouteAuthorizer | undefined;
 }
 
 export interface EducationBackendOptions {
-  /** Attach routes to this API instead of creating one (shared mode). */
+  /** The team's API to attach routes to (shared mode). */
   sharedApi?: SharedEducationApi;
   /**
    * Name of the JWT claim that carries the role. REQUIRED in shared mode.
@@ -82,7 +95,7 @@ export interface EducationBackendOptions {
   adminRoleClaim?: string;
   /**
    * Register the three proposed extension routes. Shared mode: default false
-   * (team approval needed). Sandbox mode: default true (testing).
+   * (team approval pending; backend.ts enables them). Sandbox mode: default true.
    */
   includeProposedRoutes?: boolean;
 }
@@ -120,23 +133,28 @@ export function registerEducationBackend(
   if (sharedApi !== undefined && !isNonBlank(options.adminRoleClaim)) {
     throw new Error('adminRoleClaim is required when sharedApi is provided');
   }
+  // Without an authorizer the admin routes would be created unprotected.
+  const sharedAuthorizer = sharedApi?.authorizer;
+  if (sharedApi !== undefined && sharedAuthorizer === undefined) {
+    throw new Error('sharedApi.authorizer is required: admin routes must be protected');
+  }
 
   const stack = backend.createStack(EDUCATION_STACK_NAME);
   const isSandbox = isSandboxDeployment(stack);
   const table = createEducationTable(stack, { isSandbox });
 
   // ── Shared mode: attach to the team's API; create no API or authorizer.
-  if (sharedApi !== undefined) {
+  if (sharedApi !== undefined && sharedAuthorizer !== undefined) {
     const functions = createEducationFunctions(stack, { table, isSandbox, adminRoleClaim: options.adminRoleClaim });
     const routes = addEducationRoutes(stack, sharedApi.httpApi, {
       ...functions,
-      authorizer: sharedApi.authorizer,
+      authorizer: sharedAuthorizer,
       includeProposedRoutes: options.includeProposedRoutes ?? false,
     });
     return { stack, table, ...functions, mode: 'shared', httpApi: sharedApi.httpApi, routes };
   }
 
-  // ── Sandbox mode: temporary Education-only API for independent testing.
+  // ── Sandbox mode without a shared API: separate Education-only API.
   if (isSandbox) {
     const functions = createEducationFunctions(stack, {
       table,

@@ -3,7 +3,7 @@
  *
  * Reads ONLY the claims that the API Gateway JWT authorizer placed in
  * requestContext.authorizer.jwt.claims after verifying the token (signature,
- * expiry, issuer, audience — configured in Task 2D). The request body,
+ * expiry, issuer, audience — configured on the shared API). The request body,
  * headers, query and path are never consulted for identity.
  *
  * Which claim carries the role is NOT decided here: it may be a Cognito group
@@ -11,10 +11,21 @@
  * passes the claim name, which the admin Lambda reads from configuration.
  * The required role value itself is fixed in code.
  */
+import type { Role } from '../../../../shared/auth';
 import { errorResponse, type HttpApiEvent, type HttpApiResponse } from './educationHttp';
 
-/** The only role allowed to manage Education Hub articles (team decision D2). */
-export const SYSTEM_ADMIN_ROLE = 'SYSTEM_ADMIN';
+/**
+ * The only role allowed to manage Education Hub articles.
+ *
+ * TODO(team approval): 'ADMIN' is TEMPORARY. It matches the Cognito group the
+ * shared backend defines today, but the Interim Report names the role
+ * SYSTEM_ADMIN (8.1.1) and mentions a `custom:role` claim (6.2.1). The team
+ * has not yet approved the final role name or claim.
+ *
+ * Typed with the shared Role (a type-only import, so nothing is added to the
+ * Lambda): if the team renames the role there, this line stops compiling.
+ */
+export const EDUCATION_ADMIN_ROLE: Role = 'ADMIN';
 
 export type AdminIdentityResult =
   | { ok: true; adminId: string }
@@ -22,7 +33,7 @@ export type AdminIdentityResult =
 
 /**
  * - 401 UNAUTHORIZED: no verified claims, or `sub` missing, blank or not a string.
- * - 403 FORBIDDEN: valid `sub`, but the role claim does not contain SYSTEM_ADMIN.
+ * - 403 FORBIDDEN: valid `sub`, but the role claim does not contain ADMIN.
  * - Otherwise: { ok: true, adminId } where adminId is the trimmed `sub`.
  *
  * Throws if roleClaimName is blank: that is a configuration error, and
@@ -47,7 +58,7 @@ export function getAdminIdentity(
   }
 
   const roles = readRoleTokens(claims[roleClaimName.trim()]);
-  if (!roles.includes(SYSTEM_ADMIN_ROLE)) {
+  if (!roles.includes(EDUCATION_ADMIN_ROLE)) {
     return { ok: false, response: errorResponse(403, 'FORBIDDEN') };
   }
 
@@ -58,11 +69,11 @@ export function getAdminIdentity(
  * Turns a role claim value into a list of exact role names.
  *
  * Accepted shapes (the JWT authorizer may pass any of them):
- * - an array: ["SYSTEM_ADMIN", "PET_OWNER"]
- * - a JSON-array string: '["SYSTEM_ADMIN","PET_OWNER"]'
- * - HTTP API's flattened form: "[SYSTEM_ADMIN PET_OWNER]"
- * - comma- or space-separated text: "PET_OWNER,SYSTEM_ADMIN"
- * - a single value: "SYSTEM_ADMIN"
+ * - an array: ["ADMIN", "PET_OWNER"]
+ * - a JSON-array string: '["ADMIN","PET_OWNER"]'
+ * - HTTP API's flattened form: "[ADMIN PET_OWNER]"
+ * - comma- or space-separated text: "PET_OWNER,ADMIN"
+ * - a single value: "ADMIN"
  *
  * Anything else (number, boolean, object, missing) gives an empty list.
  * Comparison is later done with exact, case-sensitive matching.

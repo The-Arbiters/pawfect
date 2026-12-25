@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HttpApiEvent } from '../../lib/educationHttp';
 import {
-  SYSTEM_ADMIN_ROLE,
+  EDUCATION_ADMIN_ROLE,
   getAdminIdentity,
   readRoleTokens,
 } from '../../lib/educationAdminIdentity';
@@ -26,9 +26,9 @@ function expectStatus(result: ReturnType<typeof getAdminIdentity>, status: numbe
   }
 }
 
-describe('SYSTEM_ADMIN_ROLE', () => {
-  it('is "SYSTEM_ADMIN"', () => {
-    expect(SYSTEM_ADMIN_ROLE).toBe('SYSTEM_ADMIN');
+describe('EDUCATION_ADMIN_ROLE', () => {
+  it('is the temporary shared group "ADMIN"', () => {
+    expect(EDUCATION_ADMIN_ROLE).toBe('ADMIN');
   });
 });
 
@@ -53,9 +53,9 @@ describe('getAdminIdentity: 401 UNAUTHORIZED', () => {
   });
 
   it.each([
-    ['missing', { [GROUP_CLAIM]: ['SYSTEM_ADMIN'] }],
-    ['blank', { sub: '  ', [GROUP_CLAIM]: ['SYSTEM_ADMIN'] }],
-    ['not a string', { sub: 123, [GROUP_CLAIM]: ['SYSTEM_ADMIN'] }],
+    ['missing', { [GROUP_CLAIM]: ['ADMIN'] }],
+    ['blank', { sub: '  ', [GROUP_CLAIM]: ['ADMIN'] }],
+    ['not a string', { sub: 123, [GROUP_CLAIM]: ['ADMIN'] }],
   ])('when sub is %s, even with the admin role', (_label, claims) => {
     expectStatus(getAdminIdentity(eventWithClaims(claims), GROUP_CLAIM), 401, 'UNAUTHORIZED');
   });
@@ -71,7 +71,7 @@ describe('getAdminIdentity: 403 FORBIDDEN', () => {
     expectStatus(getAdminIdentity(eventWithClaims(claims), GROUP_CLAIM), 403, 'FORBIDDEN');
   });
 
-  it.each(['SYSTEM_ADMINISTRATOR', 'system_admin', 'ADMIN', 'XSYSTEM_ADMIN', '[SYSTEM_ADMINS]'])(
+  it.each(['ADMINISTRATOR', 'admin', 'SYSTEM_ADMIN', 'XADMIN', '[ADMINS]'])(
     'for the look-alike value %j (exact match only)',
     (value) => {
       const claims = { sub: 'u1', [ATTRIBUTE_CLAIM]: value };
@@ -79,13 +79,13 @@ describe('getAdminIdentity: 403 FORBIDDEN', () => {
     },
   );
 
-  it('when SYSTEM_ADMIN is in a different claim than the configured one', () => {
-    const claims = { sub: 'u1', [ATTRIBUTE_CLAIM]: 'SYSTEM_ADMIN' };
+  it('when ADMIN is in a different claim than the configured one', () => {
+    const claims = { sub: 'u1', [ATTRIBUTE_CLAIM]: 'ADMIN' };
     expectStatus(getAdminIdentity(eventWithClaims(claims), GROUP_CLAIM), 403, 'FORBIDDEN');
   });
 
   it('when the role claim is a number, boolean or object', () => {
-    for (const value of [1, true, { role: 'SYSTEM_ADMIN' }]) {
+    for (const value of [1, true, { role: 'ADMIN' }]) {
       const claims = { sub: 'u1', [GROUP_CLAIM]: value };
       expectStatus(getAdminIdentity(eventWithClaims(claims), GROUP_CLAIM), 403, 'FORBIDDEN');
     }
@@ -94,12 +94,12 @@ describe('getAdminIdentity: 403 FORBIDDEN', () => {
 
 describe('getAdminIdentity: allowed', () => {
   it.each([
-    ['an array', ['PET_OWNER', 'SYSTEM_ADMIN']],
-    ['a JSON-array string', '["PET_OWNER","SYSTEM_ADMIN"]'],
-    ['the HTTP API flattened form', '[SYSTEM_ADMIN PET_OWNER]'],
-    ['comma-separated text', 'PET_OWNER,SYSTEM_ADMIN'],
-    ['a single value', 'SYSTEM_ADMIN'],
-  ])('accepts SYSTEM_ADMIN given as %s, for both claim names', (_label, value) => {
+    ['an array', ['PET_OWNER', 'ADMIN']],
+    ['a JSON-array string', '["PET_OWNER","ADMIN"]'],
+    ['the HTTP API flattened form', '[ADMIN PET_OWNER]'],
+    ['comma-separated text', 'PET_OWNER,ADMIN'],
+    ['a single value', 'ADMIN'],
+  ])('accepts ADMIN given as %s, for both claim names', (_label, value) => {
     for (const claimName of [GROUP_CLAIM, ATTRIBUTE_CLAIM]) {
       const result = getAdminIdentity(eventWithClaims({ sub: 'admin-1', [claimName]: value }), claimName);
       expect(result).toEqual({ ok: true, adminId: 'admin-1' });
@@ -108,7 +108,7 @@ describe('getAdminIdentity: allowed', () => {
 
   it('returns the trimmed sub as the admin ID', () => {
     const result = getAdminIdentity(
-      eventWithClaims({ sub: '  admin-2  ', [GROUP_CLAIM]: ['SYSTEM_ADMIN'] }),
+      eventWithClaims({ sub: '  admin-2  ', [GROUP_CLAIM]: ['ADMIN'] }),
       GROUP_CLAIM,
     );
     expect(result).toEqual({ ok: true, adminId: 'admin-2' });
@@ -116,7 +116,7 @@ describe('getAdminIdentity: allowed', () => {
 
   it('trims the configured claim name', () => {
     const result = getAdminIdentity(
-      eventWithClaims({ sub: 'admin-3', [GROUP_CLAIM]: ['SYSTEM_ADMIN'] }),
+      eventWithClaims({ sub: 'admin-3', [GROUP_CLAIM]: ['ADMIN'] }),
       `  ${GROUP_CLAIM}  `,
     );
     expect(result).toEqual({ ok: true, adminId: 'admin-3' });

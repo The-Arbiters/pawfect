@@ -3,9 +3,9 @@
  *
  * Two handlers share this module:
  * - the PUBLIC handler serves read-only routes and needs no sign-in;
- * - the ADMIN handler serves management routes and requires SYSTEM_ADMIN.
- * Keeping them as separate Lambdas lets Task 2D give the public one
- * read-only table access.
+ * - the ADMIN handler serves management routes and requires the ADMIN role.
+ * Keeping them as separate Lambdas lets the public one have read-only table
+ * access.
  *
  * Handlers translate HTTP into calls on the existing EducationService and
  * translate its results back into HTTP. They add no business rules, and
@@ -40,19 +40,20 @@ import {
 
 /**
  * Route keys exactly as API Gateway reports them in event.routeKey.
- * Task 2D registers the same strings, so keep this the single source.
+ * educationApi.ts registers the same strings, so keep this the single source.
+ * All paths use the shared API's /v1 prefix.
  */
 export const EDUCATION_ROUTES = {
   // Official Blueprint v2 operations.
-  LIST_PUBLISHED: 'GET /education',
-  GET_PUBLISHED: 'GET /education/{contentId}',
-  CREATE: 'POST /education',
-  UPDATE: 'PUT /education/{contentId}',
-  // PROPOSED EXTENSIONS: not in Blueprint v2. They need team approval
-  // before Task 2D integrates them with the shared HTTP API.
-  LIST_ALL: 'GET /admin/education',
-  ARCHIVE: 'POST /education/{contentId}/archive',
-  REPUBLISH: 'POST /education/{contentId}/republish',
+  LIST_PUBLISHED: 'GET /v1/education',
+  GET_PUBLISHED: 'GET /v1/education/{contentId}',
+  CREATE: 'POST /v1/education',
+  UPDATE: 'PUT /v1/education/{contentId}',
+  // PROPOSED EXTENSIONS: not in Blueprint v2. Attached to the shared HTTP
+  // API, but team approval is still pending.
+  LIST_ALL: 'GET /v1/admin/education',
+  ARCHIVE: 'POST /v1/education/{contentId}/archive',
+  REPUBLISH: 'POST /v1/education/{contentId}/republish',
 } as const;
 
 export type EducationRouteKey = (typeof EDUCATION_ROUTES)[keyof typeof EDUCATION_ROUTES];
@@ -79,13 +80,14 @@ export const ADMIN_ROUTES: readonly EducationRouteKey[] = [
 
 // ─── Configuration ────────────────────────────────────────────────────────────
 
-/** Table name, set by Task 2D from the CDK table. Required by both Lambdas. */
+/** Table name, set by educationFunctions.ts from the CDK table. Required by both Lambdas. */
 export const EDUCATION_TABLE_NAME_ENV = 'EDUCATION_TABLE_NAME';
 
 /**
  * Name of the JWT claim that carries the user's role (for example
- * `cognito:groups` or `custom:role`). Admin Lambda only; set by Task 2D after
- * the authentication owner confirms how SYSTEM_ADMIN is represented.
+ * `cognito:groups` or `custom:role`). Admin Lambda only. Currently set to
+ * TEMPORARY_ADMIN_ROLE_CLAIM (educationBackend.ts) until the team approves the
+ * final role and claim.
  */
 export const EDUCATION_ADMIN_ROLE_CLAIM_ENV = 'EDUCATION_ADMIN_ROLE_CLAIM';
 
@@ -117,7 +119,7 @@ export interface ServiceOverrides {
 
 // ─── Public handler ───────────────────────────────────────────────────────────
 
-/** GET /education and GET /education/{contentId}. No authentication. */
+/** GET /v1/education and GET /v1/education/{contentId}. No authentication. */
 export function createPublicHandler(deps: PublicHandlerDependencies): HttpApiHandler {
   const { service, logger = console } = deps;
 
@@ -148,7 +150,7 @@ export function createPublicHandler(deps: PublicHandlerDependencies): HttpApiHan
 
 /**
  * Article management. Every route requires a verified identity with the
- * SYSTEM_ADMIN role. Order: route match → identity (401/403) → path → body →
+ * ADMIN role (temporary, see EDUCATION_ADMIN_ROLE). Order: route match → identity (401/403) → path → body →
  * service, so an unauthorized caller never reaches parsing or the database.
  * The admin ID always comes from the verified `sub` claim, never from input.
  */
@@ -185,14 +187,14 @@ export function createAdminHandler(deps: AdminHandlerDependencies): HttpApiHandl
           return toResponse(result, 200, (article) => ({ article }));
         }
 
-        // Proposed extension: needs team approval before Task 2D.
+        // Proposed extension: team approval pending.
         case EDUCATION_ROUTES.LIST_ALL: {
           // The service already returns the articles newest first.
           const result = await service.listAll();
           return toResponse(result, 200, (articles) => ({ articles }));
         }
 
-        // Proposed extension: needs team approval before Task 2D. Body ignored.
+        // Proposed extension: team approval pending. Body ignored.
         case EDUCATION_ROUTES.ARCHIVE: {
           const contentId = readContentId(event);
           if (contentId === undefined) return errorResponse(404, 'NOT_FOUND');
@@ -200,7 +202,7 @@ export function createAdminHandler(deps: AdminHandlerDependencies): HttpApiHandl
           return toResponse(result, 200, (article) => ({ article }));
         }
 
-        // Proposed extension: needs team approval before Task 2D. Body ignored.
+        // Proposed extension: team approval pending. Body ignored.
         case EDUCATION_ROUTES.REPUBLISH: {
           const contentId = readContentId(event);
           if (contentId === undefined) return errorResponse(404, 'NOT_FOUND');

@@ -34,7 +34,7 @@ import {
 
 const ROLE_CLAIM = 'cognito:groups';
 const ADMIN_SUB = 'admin-sub-1';
-const ADMIN_CLAIMS = { sub: ADMIN_SUB, [ROLE_CLAIM]: ['SYSTEM_ADMIN'] };
+const ADMIN_CLAIMS = { sub: ADMIN_SUB, [ROLE_CLAIM]: ['ADMIN'] };
 const OWNER_CLAIMS = { sub: 'owner-sub-1', [ROLE_CLAIM]: ['PET_OWNER'] };
 
 const ARTICLE: EducationArticle = {
@@ -162,21 +162,21 @@ function validAdminEvent(routeKey: string, claims?: Record<string, unknown>): Ht
 describe('EDUCATION_ROUTES', () => {
   it('defines the seven route keys', () => {
     expect(EDUCATION_ROUTES).toEqual({
-      LIST_PUBLISHED: 'GET /education',
-      GET_PUBLISHED: 'GET /education/{contentId}',
-      CREATE: 'POST /education',
-      UPDATE: 'PUT /education/{contentId}',
-      LIST_ALL: 'GET /admin/education',
-      ARCHIVE: 'POST /education/{contentId}/archive',
-      REPUBLISH: 'POST /education/{contentId}/republish',
+      LIST_PUBLISHED: 'GET /v1/education',
+      GET_PUBLISHED: 'GET /v1/education/{contentId}',
+      CREATE: 'POST /v1/education',
+      UPDATE: 'PUT /v1/education/{contentId}',
+      LIST_ALL: 'GET /v1/admin/education',
+      ARCHIVE: 'POST /v1/education/{contentId}/archive',
+      REPUBLISH: 'POST /v1/education/{contentId}/republish',
     });
   });
 
   it('marks the three routes beyond Blueprint v2 as proposed extensions', () => {
     expect(PROPOSED_EXTENSION_ROUTES).toEqual([
-      'GET /admin/education',
-      'POST /education/{contentId}/archive',
-      'POST /education/{contentId}/republish',
+      'GET /v1/admin/education',
+      'POST /v1/education/{contentId}/archive',
+      'POST /v1/education/{contentId}/republish',
     ]);
   });
 
@@ -187,9 +187,9 @@ describe('EDUCATION_ROUTES', () => {
   });
 });
 
-// ─── 1. GET /education ────────────────────────────────────────────────────────
+// ─── 1. GET /v1/education ────────────────────────────────────────────────────────
 
-describe('public: GET /education (list published)', () => {
+describe('public: GET /v1/education (list published)', () => {
   it('returns 200 with articles and suggested categories, with no query', async () => {
     const service = new FakeEducationService().returns(
       'listPublished',
@@ -253,9 +253,9 @@ describe('public: GET /education (list published)', () => {
   });
 });
 
-// ─── 2. GET /education/{contentId} ────────────────────────────────────────────
+// ─── 2. GET /v1/education/{contentId} ────────────────────────────────────────────
 
-describe('public: GET /education/{contentId} (get published)', () => {
+describe('public: GET /v1/education/{contentId} (get published)', () => {
   it('returns 200 { article }', async () => {
     const service = new FakeEducationService().returns('getPublished', ok(PUBLIC_VIEW));
     const response = await createPublicHandler({ service })(
@@ -300,7 +300,7 @@ describe('public: GET /education/{contentId} (get published)', () => {
 // ─── Public handler: routing and failures ─────────────────────────────────────
 
 describe('public handler: routing and failures', () => {
-  it.each([...ADMIN_ROUTES, 'DELETE /education/{contentId}', '$default'])(
+  it.each([...ADMIN_ROUTES, 'DELETE /v1/education/{contentId}', '$default'])(
     'returns 404 ROUTE_NOT_FOUND for %j without calling the service',
     async (routeKey) => {
       const service = new FakeEducationService();
@@ -359,7 +359,7 @@ describe('public handler: routing and failures', () => {
 
 // ─── Admin handler: authorization for all five routes ─────────────────────────
 
-describe('admin handler: SYSTEM_ADMIN authorization', () => {
+describe('admin handler: ADMIN authorization', () => {
   it('requires a role claim name', () => {
     const service = new FakeEducationService();
     expect(() => createAdminHandler({ service, roleClaimName: ' ' })).toThrow('roleClaimName is required');
@@ -379,7 +379,7 @@ describe('admin handler: SYSTEM_ADMIN authorization', () => {
   it.each(ADMIN_ROUTES)('%s returns 401 when sub is missing, with zero service calls', async (route) => {
     const service = new FakeEducationService();
     const response = await adminHandlerWith(service)(
-      validAdminEvent(route, { [ROLE_CLAIM]: ['SYSTEM_ADMIN'] }),
+      validAdminEvent(route, { [ROLE_CLAIM]: ['ADMIN'] }),
     );
     expectError(response, 401, 'UNAUTHORIZED');
     expect(service.calls).toEqual([]);
@@ -417,7 +417,7 @@ describe('admin handler: SYSTEM_ADMIN authorization', () => {
     const response = await adminHandlerWith(service)(
       adminEvent(
         EDUCATION_ROUTES.CREATE,
-        { body: JSON.stringify({ [ROLE_CLAIM]: ['SYSTEM_ADMIN'], role: 'SYSTEM_ADMIN' }) },
+        { body: JSON.stringify({ [ROLE_CLAIM]: ['ADMIN'], role: 'ADMIN' }) },
         { sub: 'owner-sub-1' },
       ),
     );
@@ -426,9 +426,9 @@ describe('admin handler: SYSTEM_ADMIN authorization', () => {
   });
 });
 
-// ─── 3. POST /education ───────────────────────────────────────────────────────
+// ─── 3. POST /v1/education ───────────────────────────────────────────────────────
 
-describe('admin: POST /education (create)', () => {
+describe('admin: POST /v1/education (create)', () => {
   const input = { title: 'T', body: 'B', topicCategory: 'VACCINATION' };
 
   it('returns 201 { article } and passes the parsed body and admin ID', async () => {
@@ -477,9 +477,9 @@ describe('admin: POST /education (create)', () => {
   });
 });
 
-// ─── 4. PUT /education/{contentId} ────────────────────────────────────────────
+// ─── 4. PUT /v1/education/{contentId} ────────────────────────────────────────────
 
-describe('admin: PUT /education/{contentId} (update)', () => {
+describe('admin: PUT /v1/education/{contentId} (update)', () => {
   it('returns 200 { article } and passes id, body and admin ID', async () => {
     const service = new FakeEducationService().returns('update', ok(ARTICLE));
     const response = await adminHandlerWith(service)(
@@ -524,9 +524,9 @@ describe('admin: PUT /education/{contentId} (update)', () => {
   });
 });
 
-// ─── 5. GET /admin/education (proposed extension) ─────────────────────────────
+// ─── 5. GET /v1/admin/education (proposed extension) ─────────────────────────────
 
-describe('admin: GET /admin/education (list all, proposed extension)', () => {
+describe('admin: GET /v1/admin/education (list all, proposed extension)', () => {
   it('returns 200 { articles } in the order the service gives (newest first)', async () => {
     const older = { ...ARTICLE, contentId: 'old', createdAt: '2026-01-01T00:00:00.000Z' };
     const newer = { ...ARTICLE, contentId: 'new', status: 'ARCHIVED' as const, createdAt: '2026-12-01T00:00:00.000Z' };
@@ -590,7 +590,7 @@ describe.each([
 // ─── Admin handler: routing and failures ──────────────────────────────────────
 
 describe('admin handler: routing and failures', () => {
-  it.each([...PUBLIC_ROUTES, 'DELETE /education/{contentId}'])(
+  it.each([...PUBLIC_ROUTES, 'DELETE /v1/education/{contentId}'])(
     'returns 404 ROUTE_NOT_FOUND for %j, before any identity check',
     async (routeKey) => {
       const service = new FakeEducationService();

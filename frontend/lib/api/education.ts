@@ -4,11 +4,12 @@
  * Calls the Education Hub HTTP API and converts its articles into the shape
  * the public Education page renders. No sign-in is needed for these routes.
  *
- * The API base URL comes from NEXT_PUBLIC_EDUCATION_API_URL (set in
- * frontend/.env.local). Next.js inlines it at build time, so it must be read
- * with this exact literal name.
+ * The API base URL is the team's shared API (`pawfect-api`). The backend
+ * publishes it as `custom.apiUrl` in the root amplify_outputs.json, the same
+ * generated file AmplifyProvider uses. That file is never committed.
  */
 import { petPhotos } from "@/lib/data/common";
+import outputs from "../../../amplify_outputs.json";
 
 // ─── Categories ───────────────────────────────────────────────────────────────
 
@@ -42,7 +43,7 @@ export function isEducationCategory(value: unknown): value is EducationCategory 
 
 // ─── API types ────────────────────────────────────────────────────────────────
 
-/** A published article as GET /education returns it. */
+/** A published article as GET /v1/education returns it. */
 export interface PublicEducationArticle {
   contentId: string;
   status: string;
@@ -96,9 +97,14 @@ export class EducationApiError extends Error {
 
 // ─── Requests ─────────────────────────────────────────────────────────────────
 
-/** The API base URL without a trailing slash, or undefined if not configured. */
+/**
+ * The shared API base URL without a trailing slash, or undefined if the
+ * outputs come from a backend that does not publish `custom.apiUrl`.
+ */
 export function getEducationApiUrl(): string | undefined {
-  const url = process.env.NEXT_PUBLIC_EDUCATION_API_URL?.trim();
+  // The generated file's shape depends on the deployed backend, so check it at run time.
+  const { custom } = outputs as unknown as { custom?: { apiUrl?: unknown } };
+  const url = typeof custom?.apiUrl === "string" ? custom.apiUrl.trim() : "";
   return url ? url.replace(/\/+$/, "") : undefined;
 }
 
@@ -108,7 +114,7 @@ export interface ListPublishedQuery {
   signal?: AbortSignal;
 }
 
-/** GET /education with optional category and search text. */
+/** GET /v1/education with optional category and search text. */
 export async function listPublishedArticles(query: ListPublishedQuery = {}): Promise<PublishedArticleList> {
   const baseUrl = getEducationApiUrl();
   if (baseUrl === undefined) throw new EducationApiError("NOT_CONFIGURED");
@@ -121,7 +127,7 @@ export async function listPublishedArticles(query: ListPublishedQuery = {}): Pro
 
   let response: Response;
   try {
-    response = await fetch(`${baseUrl}/education${search ? `?${search}` : ""}`, {
+    response = await fetch(`${baseUrl}/v1/education${search ? `?${search}` : ""}`, {
       method: "GET",
       headers: { accept: "application/json" },
       cache: "no-store",

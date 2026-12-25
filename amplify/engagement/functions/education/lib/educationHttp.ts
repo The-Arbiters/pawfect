@@ -15,7 +15,7 @@ import type { ServiceError } from './educationService';
 
 /** The parts of an API Gateway HTTP API (payload 2.0) event the handlers read. */
 export interface HttpApiEvent {
-  /** e.g. "PUT /education/{contentId}" */
+  /** e.g. "PUT /v1/education/{contentId}" */
   routeKey: string;
   rawPath?: string;
   headers?: Record<string, string | undefined>;
