@@ -2,10 +2,12 @@
  * Admin Governance: its own stack, tables and Lambdas. Routes attach to the
  * team's shared HTTP API, so amplify/backend.ts only needs one call.
  */
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BackendBase } from '@aws-amplify/backend';
 import { Duration, RemovalPolicy } from 'aws-cdk-lib';
 import {
+  HttpMethod,
   HttpNoneAuthorizer,
   HttpRoute,
   HttpRouteKey,
@@ -18,12 +20,6 @@ import { Architecture, Runtime } from 'aws-cdk-lib/aws-lambda';
 import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import type { Construct } from 'constructs';
-import { parseRouteKey } from '../engagement/functions/education/educationApi';
-import { isSandboxDeployment } from '../engagement/functions/education/educationBackend';
-import {
-  DEPS_LOCK_FILE_PATH,
-  REPOSITORY_ROOT,
-} from '../engagement/functions/education/educationFunctions';
 import { APPROVALS_BY_STATUS_INDEX, APPROVAL_ROUTES } from './functions/approvals/types';
 import {
   COMMUNITY_PROTECTED_ROUTES,
@@ -32,6 +28,24 @@ import {
   REPORTS_BY_REPORTER_INDEX,
   REPORTS_BY_STATUS_INDEX,
 } from './functions/community/types';
+
+/** Repository root (two folders up from amplify/governance/governanceBackend.ts). */
+const REPOSITORY_ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const DEPS_LOCK_FILE_PATH = join(REPOSITORY_ROOT, 'frontend', 'package-lock.json');
+const AMPLIFY_DEPLOYMENT_TYPE_CONTEXT_KEY = 'amplify-backend-type';
+
+export function isSandboxDeployment(scope: Construct): boolean {
+  return scope.node.tryGetContext(AMPLIFY_DEPLOYMENT_TYPE_CONTEXT_KEY) === 'sandbox';
+}
+
+export function parseRouteKey(routeKey: string): { method: HttpMethod; path: string } {
+  const [methodText, path, ...rest] = routeKey.split(' ');
+  const method = (HttpMethod as Record<string, string>)[methodText];
+  if (method === undefined || path === undefined || !path.startsWith('/') || rest.length > 0) {
+    throw new Error(`Invalid route key: ${routeKey}`);
+  }
+  return { method: method as HttpMethod, path };
+}
 
 export type GovernanceBackendHost = Pick<BackendBase, 'createStack'> & {
   auth: { resources: { userPool: IUserPool } };
