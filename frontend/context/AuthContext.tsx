@@ -41,7 +41,8 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   isAdmin: boolean;
   isLoading: boolean;
-  refreshAuth: () => Promise<{
+  /** Pass true to fetch new tokens, e.g. right after an admin grants a role. */
+  refreshAuth: (forceRefresh?: boolean) => Promise<{
     user: AuthenticatedUser | null;
     groups: CognitoGroup[];
     dashboardPath: string;
@@ -57,11 +58,13 @@ interface ResolvedAuthState {
   dashboardPath: string;
 }
 
-async function fetchResolvedAuthState(): Promise<ResolvedAuthState> {
+async function fetchResolvedAuthState(
+  forceRefresh = false,
+): Promise<ResolvedAuthState> {
   try {
     const currentUser = await getCurrentUser();
     const [session, attributes] = await Promise.all([
-      fetchAuthSession({ forceRefresh: false }),
+      fetchAuthSession({ forceRefresh }),
       fetchUserAttributes().catch(
         (): Partial<Record<string, string>> => ({}),
       ),
@@ -75,14 +78,14 @@ async function fetchResolvedAuthState(): Promise<ResolvedAuthState> {
     const resolvedGroups = parseCognitoGroups(rawGroups);
 
     const email =
-      attributes.email ??
-      (typeof idPayload?.email === "string" ? idPayload.email : "") ??
-      currentUser.signInDetails?.loginId ??
+      attributes.email ||
+      (typeof idPayload?.email === "string" ? idPayload.email : "") ||
+      currentUser.signInDetails?.loginId ||
       "";
 
     const fullName =
-      attributes.name ??
-      (typeof idPayload?.name === "string" ? idPayload.name : "") ??
+      attributes.name ||
+      (typeof idPayload?.name === "string" ? idPayload.name : "") ||
       (email ? email.split("@")[0] : currentUser.username);
 
     const authUser: AuthenticatedUser = {
@@ -111,8 +114,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [groups, setGroups] = useState<CognitoGroup[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  const refreshAuth = useCallback(async () => {
-    const state = await fetchResolvedAuthState();
+  const refreshAuth = useCallback(async (forceRefresh = false) => {
+    const state = await fetchResolvedAuthState(forceRefresh);
     setUser(state.user);
     setGroups(state.groups);
     setIsLoading(false);
