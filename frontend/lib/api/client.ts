@@ -1,7 +1,17 @@
 "use client";
 
 import { fetchAuthSession } from "aws-amplify/auth";
-import { getEducationApiUrl } from "@/lib/api/education";
+import outputs from "../../../amplify_outputs.json";
+
+/**
+ * Reads `custom.apiUrl` from the generated root amplify_outputs.json without
+ * trailing slashes, or returns undefined if the shared API is not deployed yet.
+ */
+export function getApiUrl(): string | undefined {
+  const { custom } = outputs as unknown as { custom?: { apiUrl?: unknown } };
+  const url = typeof custom?.apiUrl === "string" ? custom.apiUrl.trim() : "";
+  return url ? url.replace(/\/+$/, "") : undefined;
+}
 
 /**
  * Calls the shared API (`pawfect-api`) and returns its JSON.
@@ -12,7 +22,7 @@ export async function apiFetch<T>(
   path: string,
   options: { method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown } = {},
 ): Promise<T> {
-  const baseUrl = getEducationApiUrl();
+  const baseUrl = getApiUrl();
   if (!baseUrl) {
     throw new Error("The Pawfect API is not deployed yet. Run `npx ampx sandbox`.");
   }
