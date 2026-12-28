@@ -23,15 +23,6 @@ export type RequestedApprovalRole =
   | "TRAINER"
   | "MERCHANT";
 
-export type ApprovalEntityType =
-  | "PROVIDER"
-  | "MERCHANT"
-  | "PRODUCT"
-  | "NEWS_EVENT"
-  | "LOST_FOUND";
-
-export type ApprovalWorkflowStatus = "PENDING" | "APPROVED" | "REJECTED";
-
 const VALID_GROUPS = new Set<string>(COGNITO_GROUPS);
 
 /**
