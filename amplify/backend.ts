@@ -6,6 +6,7 @@ import { healthFn } from './booking/functions/health/resource';
 import { meFn } from './booking/functions/me/resource';
 import { ApiStack } from './api/stack';
 import { createBookingTables } from './booking/tables';
+import { registerGovernanceBackend } from './governance/governanceBackend';
 import { ADMIN_ROLE_CLAIM, registerEducationBackend } from './engagement/functions/education/educationBackend';
 
 const backend = defineBackend({
@@ -46,6 +47,9 @@ registerEducationBackend(backend, {
   adminRoleClaim: ADMIN_ROLE_CLAIM,
   includeProposedRoutes: true,
 });
+
+// Admin Governance: provider and merchant applications.
+registerGovernanceBackend(backend, httpApi);
 
 backend.addOutput({
   custom: {
