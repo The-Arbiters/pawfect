@@ -16,6 +16,17 @@ const backend = defineBackend({
   meFn,
 });
 
+// Signed-in users take the IAM role of their Cognito group, but owner-scoped S3 rules
+// (allow.entity) are only on the default authenticated role. So only ADMIN keeps its own role.
+for (const [name, { cfnUserGroup }] of Object.entries(backend.auth.resources.groups)) {
+  if (name === 'ADMIN') {
+    cfnUserGroup.precedence = 0; // lowest wins: admins are also in PET_OWNER
+  } else {
+    cfnUserGroup.roleArn = undefined;
+    cfnUserGroup.precedence = 10;
+  }
+}
+
 // Phase 3: Booking DynamoDB Tables Stack
 const bookingStack = backend.createStack('BookingStack');
 const bookingTables = createBookingTables(bookingStack);
