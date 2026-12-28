@@ -12,6 +12,11 @@ import { defineStorage } from '@aws-amplify/backend';
  *
  * `pet-photos/{entity_id}/*` (Medical Vault):
  * - Pet owners can upload, view, and delete only their own pet photos.
+ *
+ * `lost-found-photos/{entity_id}/*`:
+ * - Reporters manage their own photos; anyone can open one by its exact path.
+ * - `get`, not `read`: `read` also lets visitors list photos of unreviewed reports.
+ * - ADMIN has its own IAM role, so it needs `write` to post a report with a photo.
  */
 export const storage = defineStorage({
   name: 'pawfectStorage',
@@ -22,6 +27,12 @@ export const storage = defineStorage({
     ],
     'pet-photos/{entity_id}/*': [
       allow.entity('identity').to(['read', 'write', 'delete']),
+    ],
+    'lost-found-photos/{entity_id}/*': [
+      allow.entity('identity').to(['get', 'write', 'delete']),
+      allow.guest.to(['get']),
+      allow.authenticated.to(['get']),
+      allow.groups(['ADMIN']).to(['get', 'write']),
     ],
   }),
 });

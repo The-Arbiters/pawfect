@@ -5,7 +5,12 @@
 import { fileURLToPath } from 'node:url';
 import type { BackendBase } from '@aws-amplify/backend';
 import { Duration, RemovalPolicy } from 'aws-cdk-lib';
-import { HttpRoute, HttpRouteKey, type HttpApi } from 'aws-cdk-lib/aws-apigatewayv2';
+import {
+  HttpNoneAuthorizer,
+  HttpRoute,
+  HttpRouteKey,
+  type HttpApi,
+} from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import type { IUserPool } from 'aws-cdk-lib/aws-cognito';
 import { AttributeType, BillingMode, Table } from 'aws-cdk-lib/aws-dynamodb';
@@ -20,6 +25,13 @@ import {
   REPOSITORY_ROOT,
 } from '../engagement/functions/education/educationFunctions';
 import { APPROVALS_BY_STATUS_INDEX, APPROVAL_ROUTES } from './functions/approvals/types';
+import {
+  COMMUNITY_PROTECTED_ROUTES,
+  COMMUNITY_PUBLIC_ROUTES,
+  NEWS_BY_TYPE_INDEX,
+  REPORTS_BY_REPORTER_INDEX,
+  REPORTS_BY_STATUS_INDEX,
+} from './functions/community/types';
 
 export type GovernanceBackendHost = Pick<BackendBase, 'createStack'> & {
   auth: { resources: { userPool: IUserPool } };
@@ -51,7 +63,58 @@ export function registerGovernanceBackend(backend: GovernanceBackendHost, httpAp
   });
   approvalsTable.grant(approvalsFn, 'dynamodb:Query', 'dynamodb:PutItem', 'dynamodb:UpdateItem');
   userPool.grant(approvalsFn, 'cognito-idp:AdminAddUserToGroup');
-  addProtectedRoutes(stack, httpApi, 'Approvals', approvalsFn, APPROVAL_ROUTES);
+  addRoutes(stack, httpApi, 'Approvals', approvalsFn, APPROVAL_ROUTES);
+
+  const reportsTable = new Table(stack, 'LostAndFound', {
+    partitionKey: { name: 'reportId', type: AttributeType.STRING },
+    ...tableDefaults(isSandbox),
+  });
+  reportsTable.addGlobalSecondaryIndex({
+    indexName: REPORTS_BY_STATUS_INDEX,
+    partitionKey: { name: 'status', type: AttributeType.STRING },
+    sortKey: { name: 'createdAt', type: AttributeType.STRING },
+  });
+  reportsTable.addGlobalSecondaryIndex({
+    indexName: REPORTS_BY_REPORTER_INDEX,
+    partitionKey: { name: 'reporterId', type: AttributeType.STRING },
+    sortKey: { name: 'createdAt', type: AttributeType.STRING },
+  });
+
+  const newsTable = new Table(stack, 'NewsAndEvents', {
+    partitionKey: { name: 'newsId', type: AttributeType.STRING },
+    ...tableDefaults(isSandbox),
+  });
+  newsTable.addGlobalSecondaryIndex({
+    indexName: NEWS_BY_TYPE_INDEX,
+    partitionKey: { name: 'type', type: AttributeType.STRING },
+    sortKey: { name: 'createdAt', type: AttributeType.STRING },
+  });
+
+  // Separate from the approvals Lambda: public code must not be able to grant roles.
+  const communityFn = createFunction(stack, 'CommunityFunction', isSandbox, {
+    entry: fileURLToPath(new URL('./functions/community/handler.ts', import.meta.url)),
+    environment: {
+      LOST_FOUND_TABLE: reportsTable.tableName,
+      NEWS_TABLE: newsTable.tableName,
+    },
+  });
+  reportsTable.grant(communityFn, 'dynamodb:Query', 'dynamodb:PutItem', 'dynamodb:UpdateItem');
+  newsTable.grant(
+    communityFn,
+    'dynamodb:Query',
+    'dynamodb:PutItem',
+    'dynamodb:UpdateItem',
+    'dynamodb:DeleteItem',
+  );
+  addRoutes(stack, httpApi, 'Community', communityFn, COMMUNITY_PROTECTED_ROUTES);
+  addRoutes(
+    stack,
+    httpApi,
+    'CommunityPublic',
+    communityFn,
+    COMMUNITY_PUBLIC_ROUTES,
+    new HttpNoneAuthorizer(),
+  );
 }
 
 function tableDefaults(isSandbox: boolean) {
@@ -87,13 +150,14 @@ function createFunction(
   });
 }
 
-/** Every route gets the shared API's default JWT authorizer. */
-function addProtectedRoutes(
+/** Without an authorizer argument, routes get the shared API's default JWT authorizer. */
+function addRoutes(
   scope: Construct,
   httpApi: HttpApi,
   name: string,
   fn: NodejsFunction,
   routeKeys: readonly string[],
+  authorizer?: HttpNoneAuthorizer,
 ): void {
   const integration = new HttpLambdaIntegration(`${name}Integration`, fn);
   for (const routeKey of routeKeys) {
@@ -102,6 +166,7 @@ function addProtectedRoutes(
       httpApi,
       routeKey: HttpRouteKey.with(path, method),
       integration,
+      authorizer,
     });
   }
 }

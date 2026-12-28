@@ -48,7 +48,7 @@ registerEducationBackend(backend, {
   includeProposedRoutes: true,
 });
 
-// Admin Governance: provider and merchant applications.
+// Admin Governance: applications, lost & found, news & events.
 registerGovernanceBackend(backend, httpApi);
 
 backend.addOutput({
