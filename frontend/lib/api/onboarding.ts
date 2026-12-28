@@ -1,8 +1,11 @@
 "use client";
 
-import { generateClient } from "aws-amplify/data";
-import { uploadData } from "aws-amplify/storage";
-import type { Schema } from "../../../amplify/data/resource";
+import { getUrl, uploadData } from "aws-amplify/storage";
+import type {
+  ApprovalRecord,
+  ApprovalStatus,
+} from "@amplify/governance/functions/approvals/types";
+import { apiFetch } from "@/lib/api/client";
 import {
   sanitizeFileName,
   type RequestedApprovalRole,
@@ -17,14 +20,7 @@ const ALLOWED_CREDENTIAL_MIME_TYPES = new Set([
   "image/webp",
 ]);
 
-let cachedClient: ReturnType<typeof generateClient<Schema>> | null = null;
-
-function getDataClient() {
-  if (!cachedClient) {
-    cachedClient = generateClient<Schema>();
-  }
-  return cachedClient;
-}
+export type { ApprovalRecord, ApprovalStatus };
 
 export function validateCredentialFile(file: File): string | null {
   if (!ALLOWED_CREDENTIAL_MIME_TYPES.has(file.type)) {
@@ -37,9 +33,7 @@ export function validateCredentialFile(file: File): string | null {
 }
 
 export interface SubmitCredentialApplicationInput {
-  submittedByUserId: string;
   applicantName: string;
-  applicantEmail: string;
   applicantPhone?: string;
   requestedRole: RequestedApprovalRole;
   businessOrClinicName?: string;
@@ -47,22 +41,13 @@ export interface SubmitCredentialApplicationInput {
   credentialFile: File;
 }
 
-export interface SubmittedApprovalRecord {
-  id: string;
-  status: string | null | undefined;
-  requestedRole: string | null | undefined;
-  credentialDocumentPath: string;
-  credentialFileName: string | null | undefined;
-}
-
 /**
- * Uploads the applicant's verification document to S3 under
- * `credentials/{entity_id}/*` and creates a `PENDING` `AdminApproval` record
- * in DynamoDB storing `requestedRole` (never self-assigning a Cognito group).
+ * Uploads the applicant's document to their own `credentials/` folder in S3,
+ * then submits the application. The API sets the status, user ID and email.
  */
 export async function submitCredentialApplication(
   input: SubmitCredentialApplicationInput,
-): Promise<SubmittedApprovalRecord> {
+): Promise<ApprovalRecord> {
   const fileError = validateCredentialFile(input.credentialFile);
   if (fileError) {
     throw new Error(fileError);
@@ -88,75 +73,53 @@ export async function submitCredentialApplication(
 
   const uploaded = await uploadTask.result;
 
-  const client = getDataClient();
-  const entityType =
-    input.requestedRole === "MERCHANT" ? "MERCHANT" : "PROVIDER";
-
-  const { data, errors } = await client.models.AdminApproval.create({
-    submittedByUserId: input.submittedByUserId,
-    applicantName: input.applicantName.trim(),
-    applicantEmail: input.applicantEmail.trim().toLowerCase(),
-    applicantPhone: input.applicantPhone?.trim() || undefined,
-    entityType,
-    requestedRole: input.requestedRole,
-    businessOrClinicName: input.businessOrClinicName?.trim() || undefined,
-    licenseOrRegNumber: input.licenseOrRegNumber?.trim() || undefined,
-    credentialDocumentPath: uploaded.path,
-    credentialFileName: input.credentialFile.name,
-    status: "PENDING",
+  const { approval } = await apiFetch<{ approval: ApprovalRecord }>("/v1/approvals", {
+    method: "POST",
+    body: {
+      requestedRole: input.requestedRole,
+      applicantName: input.applicantName,
+      applicantPhone: input.applicantPhone || undefined,
+      businessOrClinicName: input.businessOrClinicName || undefined,
+      licenseOrRegNumber: input.licenseOrRegNumber || undefined,
+      credentialDocumentPath: uploaded.path,
+      credentialFileName: input.credentialFile.name,
+    },
   });
-
-  if (errors && errors.length > 0) {
-    throw new Error(
-      errors.map((e) => e.message).join("; ") ||
-        "Failed to submit verification request.",
-    );
-  }
-
-  if (!data) {
-    throw new Error("Verification request was not returned by the server.");
-  }
-
-  return {
-    id: data.id,
-    status: data.status,
-    requestedRole: data.requestedRole,
-    credentialDocumentPath: data.credentialDocumentPath,
-    credentialFileName: data.credentialFileName,
-  };
+  return approval;
 }
 
-export interface MyApprovalSummary {
-  id: string;
-  requestedRole: string | null | undefined;
-  status: string | null | undefined;
-  rejectionReason: string | null | undefined;
-  credentialFileName: string | null | undefined;
-  createdAt: string;
+/** The signed-in user's own applications, at most one per role. */
+export async function listMyApprovalApplications(): Promise<ApprovalRecord[]> {
+  const { approvals } = await apiFetch<{ approvals: ApprovalRecord[] }>("/v1/approvals/mine");
+  return approvals;
 }
 
-/**
- * Fetches the current signed-in user's own `AdminApproval` applications.
- * Non-admin users are restricted by `allow.owner().to(['create', 'read'])`.
- */
-export async function listMyApprovalApplications(): Promise<
-  MyApprovalSummary[]
-> {
-  const client = getDataClient();
-  const { data, errors } = await client.models.AdminApproval.list();
+// ─── Administrator ───────────────────────────────────────────────────────────
 
-  if (errors && errors.length > 0) {
-    throw new Error(errors.map((e) => e.message).join("; "));
-  }
+export async function listApprovals(status: ApprovalStatus): Promise<ApprovalRecord[]> {
+  const { approvals } = await apiFetch<{ approvals: ApprovalRecord[] }>(
+    `/v1/admin/approvals?status=${status}`,
+  );
+  return approvals;
+}
 
-  return (data ?? [])
-    .map((item) => ({
-      id: item.id,
-      requestedRole: item.requestedRole,
-      status: item.status,
-      rejectionReason: item.rejectionReason,
-      credentialFileName: item.credentialFileName,
-      createdAt: item.createdAt,
-    }))
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+function decisionPath(approval: ApprovalRecord, decision: "approve" | "reject") {
+  return `/v1/admin/approvals/${encodeURIComponent(approval.userId)}/${approval.requestedRole}/${decision}`;
+}
+
+export async function approveApplication(approval: ApprovalRecord): Promise<void> {
+  await apiFetch(decisionPath(approval, "approve"), { method: "POST" });
+}
+
+export async function rejectApplication(approval: ApprovalRecord, reason: string): Promise<void> {
+  await apiFetch(decisionPath(approval, "reject"), { method: "POST", body: { reason } });
+}
+
+/** A link to the applicant's document that works for five minutes. */
+export async function getCredentialUrl(approval: ApprovalRecord): Promise<string> {
+  const { url } = await getUrl({
+    path: approval.credentialDocumentPath,
+    options: { expiresIn: 300, validateObjectExistence: true },
+  });
+  return url.toString();
 }

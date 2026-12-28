@@ -19,21 +19,19 @@ import {
   ArrowRight,
   ShieldCheck,
   CheckCircle2,
-  Upload,
   FileText,
   AlertCircle,
   Clock,
   KeyRound,
-  Building2,
-  BadgeCheck,
 } from "lucide-react";
+import CredentialFields from "@/components/features/onboarding/CredentialFields";
 import Button from "@/components/ui/Button";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/lib/context/ToastContext";
 import {
   submitCredentialApplication,
   validateCredentialFile,
-  type SubmittedApprovalRecord,
+  type ApprovalRecord,
 } from "@/lib/api/onboarding";
 import { petPhotos, Role } from "@/lib/data/common";
 import {
@@ -90,14 +88,15 @@ export default function SignupPage() {
   const [businessName, setBusinessName] = useState("");
   const [regNumber, setRegNumber] = useState("");
   const [credentialFile, setCredentialFile] = useState<File | null>(null);
-  const [agree, setAgree] = useState(true);
+  const [agree, setAgree] = useState(false);
 
   const [otpCode, setOtpCode] = useState("");
+  const [emailConfirmed, setEmailConfirmed] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [resendingCode, setResendingCode] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submittedApproval, setSubmittedApproval] =
-    useState<SubmittedApprovalRecord | null>(null);
+    useState<ApprovalRecord | null>(null);
 
   const requestedRole = mapUiRoleToRequestedRole(selectedRole);
   const requiresVerification = requestedRole !== null;
@@ -135,6 +134,12 @@ export default function SignupPage() {
       return;
     }
 
+    const e164Phone = normalizeE164Phone(phone);
+    if (phone.trim() && !e164Phone) {
+      setError("Enter a valid phone number, for example 077 123 4567.");
+      return;
+    }
+
     if (requiresVerification) {
       if (!credentialFile) {
         setError(
@@ -151,7 +156,6 @@ export default function SignupPage() {
 
     setIsLoading(true);
     const normalizedEmail = email.trim().toLowerCase();
-    const e164Phone = normalizeE164Phone(phone);
 
     try {
       const userAttributes: Record<string, string> = {
@@ -194,7 +198,7 @@ export default function SignupPage() {
     }
   };
 
-  const ensureSignedInAndGetUserId = async (): Promise<string> => {
+  const ensureSignedIn = async (): Promise<void> => {
     const normalizedEmail = email.trim().toLowerCase();
 
     try {
@@ -216,18 +220,15 @@ export default function SignupPage() {
         "Your account was verified, but we could not start your session automatically. Please sign in and retry.",
       );
     }
-    return state.user.userId;
   };
 
-  const uploadCredentialsAndCreateApproval = async (userId: string) => {
+  const uploadCredentialsAndCreateApproval = async () => {
     if (!requestedRole || !credentialFile) {
       throw new Error("Missing credential document or requested role.");
     }
 
     const record = await submitCredentialApplication({
-      submittedByUserId: userId,
       applicantName: fullName,
-      applicantEmail: email,
       applicantPhone: phone,
       requestedRole,
       businessOrClinicName: businessName,
@@ -244,7 +245,7 @@ export default function SignupPage() {
   };
 
   const finalizePostConfirmation = async () => {
-    const userId = await ensureSignedInAndGetUserId();
+    await ensureSignedIn();
 
     if (!requiresVerification) {
       addToast("Welcome to Pawfect! Your account is ready.", "success");
@@ -253,7 +254,7 @@ export default function SignupPage() {
     }
 
     try {
-      await uploadCredentialsAndCreateApproval(userId);
+      await uploadCredentialsAndCreateApproval();
     } catch (uploadErr: unknown) {
       const message =
         uploadErr instanceof Error
@@ -272,10 +273,14 @@ export default function SignupPage() {
     const normalizedEmail = email.trim().toLowerCase();
 
     try {
-      await confirmSignUp({
-        username: normalizedEmail,
-        confirmationCode: otpCode.trim(),
-      });
+      // A code works once: if only the sign-in below failed, do not send it again.
+      if (!emailConfirmed) {
+        await confirmSignUp({
+          username: normalizedEmail,
+          confirmationCode: otpCode.trim(),
+        });
+        setEmailConfirmed(true);
+      }
 
       await finalizePostConfirmation();
     } catch (err: unknown) {
@@ -293,8 +298,8 @@ export default function SignupPage() {
     setError(null);
     setIsLoading(true);
     try {
-      const userId = await ensureSignedInAndGetUserId();
-      await uploadCredentialsAndCreateApproval(userId);
+      await ensureSignedIn();
+      await uploadCredentialsAndCreateApproval();
     } catch (err: unknown) {
       setError(
         err instanceof Error
@@ -536,88 +541,16 @@ export default function SignupPage() {
                     </div>
                   </div>
 
-                  <div>
-                    <label
-                      htmlFor="signup-business"
-                      className="text-xs font-bold text-oxford block mb-1"
-                    >
-                      Clinic / Studio / Store Name
-                    </label>
-                    <div className="relative">
-                      <Building2 className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-oxford/40" />
-                      <input
-                        id="signup-business"
-                        type="text"
-                        value={businessName}
-                        onChange={(e) => setBusinessName(e.target.value)}
-                        placeholder={
-                          selectedRole === "Merchant"
-                            ? "e.g., PawSupply Lanka Pvt Ltd"
-                            : "e.g., Colombo Pet Care Centre"
-                        }
-                        className="w-full pl-10 pr-3 py-2 rounded-xl border border-line bg-white text-xs text-oxford focus:outline-none focus:ring-2 focus:ring-deep-sky"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="signup-reg"
-                      className="text-xs font-bold text-oxford block mb-1"
-                    >
-                      License / Registration Number
-                    </label>
-                    <div className="relative">
-                      <BadgeCheck className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-oxford/40" />
-                      <input
-                        id="signup-reg"
-                        type="text"
-                        value={regNumber}
-                        onChange={(e) => setRegNumber(e.target.value)}
-                        placeholder="e.g., SLVA-2024-1234 or BR-99812"
-                        className="w-full pl-10 pr-3 py-2 rounded-xl border border-line bg-white text-xs text-oxford focus:outline-none focus:ring-2 focus:ring-deep-sky"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="signup-credential-file"
-                      className="text-xs font-bold text-oxford block mb-1"
-                    >
-                      Upload License / Certificate * (PDF, JPG, PNG, WebP · Max
-                      5 MB)
-                    </label>
-                    <label
-                      htmlFor="signup-credential-file"
-                      className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl border border-dashed border-oxford/30 bg-white hover:border-deep-sky cursor-pointer transition-colors"
-                    >
-                      {credentialFile ? (
-                        <FileText className="w-5 h-5 text-emerald-600 shrink-0" />
-                      ) : (
-                        <Upload className="w-5 h-5 text-deep-sky shrink-0" />
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <p className="text-xs font-semibold text-oxford truncate">
-                          {credentialFile
-                            ? credentialFile.name
-                            : "Choose credential document..."}
-                        </p>
-                        <p className="text-[11px] text-muted">
-                          {credentialFile
-                            ? `${(credentialFile.size / 1024).toFixed(1)} KB · Ready to upload`
-                            : "Encrypted & stored securely in Amazon S3"}
-                        </p>
-                      </div>
-                      <input
-                        id="signup-credential-file"
-                        type="file"
-                        accept=".pdf,image/jpeg,image/png,image/webp"
-                        onChange={handleFileChange}
-                        className="sr-only"
-                      />
-                    </label>
-                  </div>
+                  <CredentialFields
+                    isMerchant={selectedRole === "Merchant"}
+                    businessName={businessName}
+                    onBusinessNameChange={setBusinessName}
+                    regNumber={regNumber}
+                    onRegNumberChange={setRegNumber}
+                    file={credentialFile}
+                    onFileChange={setCredentialFile}
+                    onError={setError}
+                  />
                 </div>
               )}
 
@@ -751,7 +684,7 @@ export default function SignupPage() {
           </form>
         )}
 
-        {/* STEP 2b: Retry S3 Upload & AdminApproval Submission */}
+        {/* STEP 2b: Retry credential upload and application */}
         {step === "retry-upload" && (
           <div className="space-y-4">
             <div>
@@ -833,7 +766,7 @@ export default function SignupPage() {
                 <div className="flex justify-between">
                   <span className="text-muted">Application ID</span>
                   <span className="font-mono font-semibold text-oxford">
-                    {submittedApproval.id.slice(0, 12)}
+                    {submittedApproval.userId.slice(0, 8)}
                   </span>
                 </div>
                 <div className="flex justify-between">
@@ -845,13 +778,13 @@ export default function SignupPage() {
                 <div className="flex justify-between">
                   <span className="text-muted">Document</span>
                   <span className="font-semibold text-oxford truncate max-w-[180px]">
-                    {submittedApproval.credentialFileName ?? "Uploaded"}
+                    {submittedApproval.credentialFileName}
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted">Status</span>
                   <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">
-                    {submittedApproval.status ?? "PENDING"}
+                    {submittedApproval.status}
                   </span>
                 </div>
               </div>

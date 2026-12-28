@@ -35,6 +35,7 @@ export const portalMap: Record<Role, { label: string; href: string; icon: string
     { label: "AI Symptom Checker", href: "/portal/ai-symptom-checker", icon: "Stethoscope" },
     { label: "AI Training Coach", href: "/portal/ai-training-coach", icon: "Bot" },
     { label: "Orders & Payments", href: "/portal/orders-payments", icon: "ShoppingBag" },
+    { label: "Become a Provider", href: "/portal/apply", icon: "BadgeCheck" },
     { label: "Profile & Settings", href: "/portal/profile-settings", icon: "Settings" },
   ],
   Veterinarian: [
