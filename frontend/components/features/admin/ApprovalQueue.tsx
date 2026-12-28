@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { ExternalLink } from "lucide-react";
+import RejectModal from "@/components/features/admin/RejectModal";
 import Button from "@/components/ui/Button";
-import Modal from "@/components/ui/Modal";
 import Pill from "@/components/ui/Pill";
 import { errorMessage } from "@/lib/api/client";
 import {
@@ -38,7 +38,6 @@ export default function ApprovalQueue({ title, description, merchants }: Approva
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [rejecting, setRejecting] = useState<ApprovalRecord | null>(null);
-  const [reason, setReason] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -173,10 +172,7 @@ export default function ApprovalQueue({ title, description, merchants }: Approva
                     variant="danger"
                     size="sm"
                     disabled={busy}
-                    onClick={() => {
-                      setReason("");
-                      setRejecting(item);
-                    }}
+                    onClick={() => setRejecting(item)}
                   >
                     Reject
                   </Button>
@@ -187,41 +183,20 @@ export default function ApprovalQueue({ title, description, merchants }: Approva
         ))
       )}
 
-      <Modal open={rejecting !== null} onClose={() => setRejecting(null)} title="Reject application">
-        <form
-          className="space-y-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!rejecting) return;
+      {rejecting && (
+        <RejectModal
+          title="Reject application"
+          busy={busy}
+          onClose={() => setRejecting(null)}
+          onReject={(reason) =>
             decide(
               rejecting,
-              () => rejectApplication(rejecting, reason.trim()),
+              () => rejectApplication(rejecting, reason),
               `${rejecting.applicantName} is rejected.`,
-            );
-          }}
-        >
-          <label htmlFor="reject-reason" className="text-xs font-bold text-oxford block">
-            Reason * (the applicant will see this)
-          </label>
-          <textarea
-            id="reject-reason"
-            required
-            rows={4}
-            maxLength={1000}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            className="w-full px-4 py-2.5 rounded-2xl border border-line text-sm text-oxford"
-          />
-          <div className="flex justify-end gap-3">
-            <Button type="button" variant="ghost" size="sm" onClick={() => setRejecting(null)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="danger" size="sm" disabled={busy || !reason.trim()}>
-              Reject application
-            </Button>
-          </div>
-        </form>
-      </Modal>
+            )
+          }
+        />
+      )}
     </div>
   );
 }
