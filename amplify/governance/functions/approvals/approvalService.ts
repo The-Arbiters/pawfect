@@ -5,6 +5,7 @@ import {
 import { PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import type { DocClientLike } from '../../../booking/core/db';
 import { ConflictError, NotFoundError } from '../../../shared/errors';
+import { isConditionFailure } from '../dynamoErrors';
 import type { SubmitInput } from './approvalRules';
 import {
   APPROVALS_BY_STATUS_INDEX,
@@ -21,10 +22,6 @@ export interface ApprovalDeps {
 }
 
 type ApprovalKey = Pick<ApprovalRecord, 'userId' | 'requestedRole'>;
-
-function isConditionFailure(err: unknown): err is Error & { Item?: unknown } {
-  return err instanceof Error && err.name === 'ConditionalCheckFailedException';
-}
 
 export async function submitApproval(
   deps: ApprovalDeps,
