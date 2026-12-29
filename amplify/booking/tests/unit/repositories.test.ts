@@ -507,8 +507,9 @@ describe('Layer 3: public provider DTO, duplicates and pagination', () => {
       { providerType: 'VET', district: 'COLOMBO' },
       search.deps,
     );
-    expect(results.map((r) => r.providerId)).toEqual(['PROV_A']);
-    expect(Object.keys(results[0]).sort()).toEqual(publicKeys);
+    expect(results.items.map((r) => r.providerId)).toEqual(['PROV_A']);
+    expect(Object.keys(results.items[0]).sort()).toEqual(publicKeys);
+    expect(results.nextCursor).toBeNull();
   });
 
   it('fails closed when findByUserId matches two profiles', async () => {

@@ -5,9 +5,12 @@ import { getPrescriptionUploadUrl } from './functions/getPrescriptionUploadUrl/r
 import { storage, prescriptionPhotos, productImages } from './storage/resource';
 import { healthFn } from './booking/functions/health/resource';
 import { meFn } from './booking/functions/me/resource';
+import { providersApi } from './booking/functions/providers-api/resource';
 import { placeOrder } from './functions/placeOrder/resource';
 import { ApiStack } from './api/stack';
 import { createBookingTables } from './booking/tables';
+import { attachProviderRoutes, grantProvidersApi } from './booking/routes';
+import { TABLE_ENV } from './booking/core/constants';
 import { registerGovernanceBackend } from './governance/governanceBackend';
 import { ADMIN_ROLE_CLAIM, registerEducationBackend } from './engagement/functions/education/educationBackend';
 
@@ -21,6 +24,7 @@ const backend = defineBackend({
   productImages,
   healthFn,
   meFn,
+  providersApi,
 });
 
 // Signed-in users take the IAM role of their Cognito group, but owner-scoped S3 rules
@@ -46,6 +50,19 @@ const { httpApi } = new ApiStack(apiStack, 'ApiStack', {
   userPool: backend.auth.resources.userPool,
   userPoolClient: backend.auth.resources.userPoolClient,
 });
+
+// Phase 5: Providers API Lambda wiring (env vars, least-privilege IAM, and routes)
+const providersLambda = backend.providersApi.resources.lambda;
+backend.providersApi.addEnvironment(
+  TABLE_ENV.TENANTS,
+  bookingTables.tenantsTable.tableName,
+);
+backend.providersApi.addEnvironment(
+  TABLE_ENV.PROVIDERS,
+  bookingTables.providersTable.tableName,
+);
+grantProvidersApi(bookingTables, providersLambda);
+attachProviderRoutes(httpApi, providersLambda);
 
 // Education Hub: its own stack, table and Lambdas; routes attach to the shared API above.
 registerEducationBackend(backend, {
