@@ -1,10 +1,11 @@
 import { defineBackend } from '@aws-amplify/backend';
 import { auth } from './auth/resource';
 import { data } from './data/resource';
-import { storage, prescriptionPhotos } from './storage/resource';
 import { getPrescriptionUploadUrl } from './functions/getPrescriptionUploadUrl/resource';
+import { storage, prescriptionPhotos, productImages } from './storage/resource';
 import { healthFn } from './booking/functions/health/resource';
 import { meFn } from './booking/functions/me/resource';
+import { placeOrder } from './functions/placeOrder/resource';
 import { ApiStack } from './api/stack';
 import { createBookingTables } from './booking/tables';
 import { registerGovernanceBackend } from './governance/governanceBackend';
@@ -16,6 +17,8 @@ const backend = defineBackend({
   storage,
   prescriptionPhotos,
   getPrescriptionUploadUrl,
+  placeOrder,
+  productImages,
   healthFn,
   meFn,
 });
@@ -86,3 +89,15 @@ backend.getPrescriptionUploadUrl.addEnvironment(
   prescriptionBucket.bucketName
 );
 prescriptionBucket.grantPut(uploadLambda, 'prescriptions/*');
+const tables = backend.data.resources.tables;
+const placeOrderLambda = backend.placeOrder.resources.lambda;
+
+backend.placeOrder.addEnvironment('CART_ITEM_TABLE', tables['CartItem'].tableName);
+backend.placeOrder.addEnvironment('PRODUCT_TABLE', tables['Product'].tableName);
+backend.placeOrder.addEnvironment('ORDER_TABLE', tables['Order'].tableName);
+backend.placeOrder.addEnvironment('ORDER_ITEM_TABLE', tables['OrderItem'].tableName);
+
+tables['CartItem'].grantReadWriteData(placeOrderLambda);
+tables['Product'].grantReadWriteData(placeOrderLambda);
+tables['Order'].grantWriteData(placeOrderLambda);
+tables['OrderItem'].grantWriteData(placeOrderLambda);

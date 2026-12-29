@@ -46,3 +46,19 @@ export const prescriptionPhotos = defineStorage({
   name: 'prescriptionPhotos',
   access: () => ({}),
 });
+
+/**
+ * Public product images bucket.
+ * - Anyone (guests and signed-in users) can read `product-images/*`.
+ * - Signed-in sellers can upload, read, and delete inside their own folder.
+ */
+export const productImages = defineStorage({
+  name: 'productImages',
+  access: (allow) => ({
+    'product-images/{entity_id}/*': [
+      allow.guest.to(['read']),
+      allow.authenticated.to(['read']),
+      allow.entity('identity').to(['read', 'write', 'delete']),
+    ],
+  }),
+});
