@@ -39,6 +39,15 @@ export const storage = defineStorage({
 });
 
 /**
+ * Private prescription photos bucket (Lambda-only).
+ * - No client-side read/write rules.
+ */
+export const prescriptionPhotos = defineStorage({
+  name: 'prescriptionPhotos',
+  access: () => ({}),
+});
+
+/**
  * Public product images bucket.
  * - Anyone (guests and signed-in users) can read `product-images/*`.
  * - Signed-in sellers can upload, read, and delete inside their own folder.

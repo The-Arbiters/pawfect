@@ -1,7 +1,8 @@
 import { defineBackend } from '@aws-amplify/backend';
 import { auth } from './auth/resource';
 import { data } from './data/resource';
-import { storage, productImages } from './storage/resource';
+import { getPrescriptionUploadUrl } from './functions/getPrescriptionUploadUrl/resource';
+import { storage, prescriptionPhotos, productImages } from './storage/resource';
 import { healthFn } from './booking/functions/health/resource';
 import { meFn } from './booking/functions/me/resource';
 import { placeOrder } from './functions/placeOrder/resource';
@@ -14,6 +15,8 @@ const backend = defineBackend({
   auth,
   data,
   storage,
+  prescriptionPhotos,
+  getPrescriptionUploadUrl,
   placeOrder,
   productImages,
   healthFn,
@@ -64,6 +67,28 @@ backend.addOutput({
   },
 });
 
+const prescriptionCfnBucket =
+  backend.prescriptionPhotos.resources.cfnResources.cfnBucket;
+
+prescriptionCfnBucket.lifecycleConfiguration = {
+  rules: [
+    {
+      id: 'ExpirePrescriptionPhotosAfter30Days',
+      prefix: 'prescriptions/',
+      status: 'Enabled',
+      expirationInDays: 30,
+    },
+  ],
+};
+
+const uploadLambda = backend.getPrescriptionUploadUrl.resources.lambda;
+const prescriptionBucket = backend.prescriptionPhotos.resources.bucket;
+
+backend.getPrescriptionUploadUrl.addEnvironment(
+  'PRESCRIPTION_BUCKET_NAME',
+  prescriptionBucket.bucketName
+);
+prescriptionBucket.grantPut(uploadLambda, 'prescriptions/*');
 const tables = backend.data.resources.tables;
 const placeOrderLambda = backend.placeOrder.resources.lambda;
 
