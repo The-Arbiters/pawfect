@@ -9,7 +9,7 @@ import { providersApi } from './booking/functions/providers-api/resource';
 import { placeOrder } from './functions/placeOrder/resource';
 import { ApiStack } from './api/stack';
 import { createBookingTables } from './booking/tables';
-import { attachProviderRoutes } from './booking/routes';
+import { attachProviderRoutes, grantProvidersApi } from './booking/routes';
 import { TABLE_ENV } from './booking/core/constants';
 import { registerGovernanceBackend } from './governance/governanceBackend';
 import { ADMIN_ROLE_CLAIM, registerEducationBackend } from './engagement/functions/education/educationBackend';
@@ -61,18 +61,7 @@ backend.providersApi.addEnvironment(
   TABLE_ENV.PROVIDERS,
   bookingTables.providersTable.tableName,
 );
-bookingTables.tenantsTable.grant(
-  providersLambda,
-  'dynamodb:PutItem',
-  'dynamodb:UpdateItem',
-);
-bookingTables.providersTable.grant(
-  providersLambda,
-  'dynamodb:GetItem',
-  'dynamodb:Query',
-  'dynamodb:PutItem',
-  'dynamodb:UpdateItem',
-);
+grantProvidersApi(bookingTables, providersLambda);
 attachProviderRoutes(httpApi, providersLambda);
 
 // Education Hub: its own stack, table and Lambdas; routes attach to the shared API above.

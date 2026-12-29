@@ -5,7 +5,7 @@ import { HttpUserPoolAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers
 import { UserPool, UserPoolClient } from 'aws-cdk-lib/aws-cognito';
 import { Code, Function as LambdaFunction, Runtime } from 'aws-cdk-lib/aws-lambda';
 import { describe, expect, it } from 'vitest';
-import { attachProviderRoutes } from '../../routes';
+import { attachProviderRoutes, grantProvidersApi } from '../../routes';
 import { createBookingTables } from '../../tables';
 
 describe('Phase 5 CDK: attachProviderRoutes & Least-Privilege IAM', () => {
@@ -29,14 +29,7 @@ describe('Phase 5 CDK: attachProviderRoutes & Least-Privilege IAM', () => {
     attachProviderRoutes(httpApi, fn);
 
     const tables = createBookingTables(stack);
-    tables.tenantsTable.grant(fn, 'dynamodb:PutItem', 'dynamodb:UpdateItem');
-    tables.providersTable.grant(
-      fn,
-      'dynamodb:GetItem',
-      'dynamodb:Query',
-      'dynamodb:PutItem',
-      'dynamodb:UpdateItem',
-    );
+    grantProvidersApi(tables, fn);
 
     const template = Template.fromStack(stack);
     const routes = Object.values(

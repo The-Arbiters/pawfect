@@ -404,10 +404,11 @@ export async function onboardProvider(
     updatedAt: now,
   };
 
-  // Guard item intentionally omits `userId` so it never appears in GSI-ByUser.
+  // Guard item has no userId/tenantId/status/gsiDisc* attributes, so it stays
+  // invisible to GSI-ByUser, GSI-ByTenant, GSI-ByStatus, and GSI-Discovery.
   const guardItem = {
     providerId: `${KEY_PREFIX.USER_GUARD}${ctx.userId}`,
-    tenantId,
+    guardTenantId: tenantId,
     createdAt: now,
   };
 
@@ -443,11 +444,11 @@ export async function onboardProvider(
     const guardCode = (
       err as { CancellationReasons?: Array<{ Code?: string }> }
     ).CancellationReasons?.[2]?.Code;
-    if (
-      guardCode === 'ConditionalCheckFailed' ||
-      guardCode === 'TransactionConflict'
-    ) {
+    if (guardCode === 'ConditionalCheckFailed') {
       throw alreadyOnboarded();
+    }
+    if (guardCode === 'TransactionConflict') {
+      throw new ConflictError('Onboarding in progress, please retry');
     }
     throw err;
   }

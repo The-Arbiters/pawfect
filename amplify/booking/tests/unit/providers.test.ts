@@ -20,6 +20,7 @@ import {
   UpdateProfileSchema,
   UpdateServicesSchema,
 } from '../../core/validation/schemas';
+import { handler } from '../../functions/providers-api/handler';
 import { createProviderRoutes } from '../../functions/providers-api/routes';
 
 const BASE_PROVIDER: ProviderRecord = {
@@ -172,6 +173,23 @@ describe('Phase 5: Validation Schemas', () => {
       }).success,
     ).toBe(false);
   });
+
+  it('defaults discovery limit to 20 and rejects 0, 51, and non-numeric limits', () => {
+    expect(DiscoveryQuerySchema.parse({ type: 'VET', district: 'Colombo' }).limit).toBe(20);
+    for (const limit of ['0', '51', 'abc']) {
+      expect(
+        DiscoveryQuerySchema.safeParse({ type: 'VET', district: 'Colombo', limit }).success,
+      ).toBe(false);
+    }
+  });
+});
+
+describe('Phase 5: handler dispatch', () => {
+  it('returns 404 NOT_FOUND for an unknown routeKey', async () => {
+    const res = await handler(makeEvent({ routeKey: 'GET /v1/unknown' }));
+    expect((res as { statusCode: number }).statusCode).toBe(404);
+    expect(parseBody<{ error: { code: string } }>(res).error.code).toBe('NOT_FOUND');
+  });
 });
 
 describe('Phase 5: POST /v1/provider/onboarding', () => {
@@ -212,7 +230,10 @@ describe('Phase 5: POST /v1/provider/onboarding', () => {
 
     const guardPut = tx.input.TransactItems?.[2]?.Put?.Item as Record<string, unknown>;
     expect(guardPut.providerId).toBe(`${KEY_PREFIX.USER_GUARD}user-new-1`);
-    expect(guardPut).not.toHaveProperty('userId');
+    expect(guardPut.guardTenantId).toBe(body.provider.tenantId);
+    for (const indexed of ['userId', 'tenantId', 'status', 'gsiDiscPK']) {
+      expect(guardPut).not.toHaveProperty(indexed);
+    }
   });
 
   it('activates immediately as APPROVED with normalized discovery keys when user already holds the Cognito group', async () => {
@@ -239,7 +260,21 @@ describe('Phase 5: POST /v1/provider/onboarding', () => {
     expect(body.provider.gsiDiscSK).toBe(`NUGEGODA#${body.provider.providerId}`);
   });
 
-  it('returns 409 ALREADY_ONBOARDED on fast-path duplicate and on guard TransactionConflict', async () => {
+  function guardFailure(code: string) {
+    return makeDeps(async (cmd) => {
+      if (cmd instanceof QueryCommand) return { Items: [] };
+      if (cmd instanceof TransactWriteCommand) {
+        const err = new Error('Transaction cancelled') as Error & {
+          CancellationReasons: Array<{ Code: string }>;
+        };
+        err.CancellationReasons = [{ Code: 'None' }, { Code: 'None' }, { Code: code }];
+        throw err;
+      }
+      return {};
+    });
+  }
+
+  it('returns 409 ALREADY_ONBOARDED on fast-path duplicate and on guard ConditionalCheckFailed', async () => {
     const fastPath = makeDeps(async (cmd) => {
       if (cmd instanceof QueryCommand) return { Items: [BASE_PROVIDER] };
       return {};
@@ -255,18 +290,9 @@ describe('Phase 5: POST /v1/provider/onboarding', () => {
     expect((res1 as { statusCode: number }).statusCode).toBe(409);
     expect(parseBody<{ error: { code: string } }>(res1).error.code).toBe('ALREADY_ONBOARDED');
 
-    const race = makeDeps(async (cmd) => {
-      if (cmd instanceof QueryCommand) return { Items: [] };
-      if (cmd instanceof TransactWriteCommand) {
-        const err = new Error('Transaction cancelled') as Error & {
-          CancellationReasons: Array<{ Code: string }>;
-        };
-        err.CancellationReasons = [{ Code: 'None' }, { Code: 'None' }, { Code: 'TransactionConflict' }];
-        throw err;
-      }
-      return {};
-    });
-    const res2 = await createProviderRoutes(race.deps)['POST /v1/provider/onboarding'](
+    const res2 = await createProviderRoutes(guardFailure('ConditionalCheckFailed').deps)[
+      'POST /v1/provider/onboarding'
+    ](
       makeEvent({
         routeKey: 'POST /v1/provider/onboarding',
         userId: 'user-race-1',
@@ -276,6 +302,21 @@ describe('Phase 5: POST /v1/provider/onboarding', () => {
     );
     expect((res2 as { statusCode: number }).statusCode).toBe(409);
     expect(parseBody<{ error: { code: string } }>(res2).error.code).toBe('ALREADY_ONBOARDED');
+  });
+
+  it('returns 409 CONFLICT (retryable) on guard TransactionConflict', async () => {
+    const res = await createProviderRoutes(guardFailure('TransactionConflict').deps)[
+      'POST /v1/provider/onboarding'
+    ](
+      makeEvent({
+        routeKey: 'POST /v1/provider/onboarding',
+        userId: 'user-race-2',
+        groups: ['PET_OWNER'],
+        body: validPayload,
+      }),
+    );
+    expect((res as { statusCode: number }).statusCode).toBe(409);
+    expect(parseBody<{ error: { code: string } }>(res).error.code).toBe('CONFLICT');
   });
 });
 
@@ -317,6 +358,38 @@ describe('Phase 5: GET /v1/provider/me (Group Activation)', () => {
     expect(body.provider.status).toBe('APPROVED');
     expect(body.provider.gsiDiscPK).toBe('VET#COLOMBO');
     expect(send.mock.calls.some(([c]) => c instanceof TransactWriteCommand)).toBe(true);
+  });
+
+  it('falls back to a consistent re-read when activation transaction is cancelled', async () => {
+    const pending: ProviderRecord = {
+      ...BASE_PROVIDER,
+      status: 'PENDING_APPROVAL',
+      gsiDiscPK: undefined,
+      gsiDiscSK: undefined,
+    };
+    const { deps, send } = makeDeps(async (cmd) => {
+      if (cmd instanceof QueryCommand) return { Items: [pending] };
+      if (cmd instanceof TransactWriteCommand) {
+        const err = new Error('Transaction cancelled');
+        err.name = 'TransactionCanceledException';
+        throw err;
+      }
+      if (cmd instanceof GetCommand) return { Item: BASE_PROVIDER };
+      return {};
+    });
+
+    const res = await createProviderRoutes(deps)['GET /v1/provider/me'](
+      makeEvent({
+        routeKey: 'GET /v1/provider/me',
+        userId: pending.userId,
+        groups: ['PET_OWNER', 'VET'],
+      }),
+    );
+
+    expect((res as { statusCode: number }).statusCode).toBe(200);
+    expect(parseBody<{ provider: ProviderRecord }>(res).provider.status).toBe('APPROVED');
+    const reread = send.mock.calls.find(([c]) => c instanceof GetCommand)?.[0] as GetCommand;
+    expect(reread.input.ConsistentRead).toBe(true);
   });
 
   it('never promotes SUSPENDED or REJECTED profiles even when Cognito group is present', async () => {
@@ -420,6 +493,15 @@ describe('Phase 5: Public Discovery, Public Detail & Tamper-Proof Cursors', () =
     );
     expect((foreign as { statusCode: number }).statusCode).toBe(400);
 
+    // Valid Colombo/Nugegoda cursor replayed under a different town prefix must be rejected
+    const otherTown = await routes['GET /v1/providers'](
+      makeEvent({
+        routeKey: 'GET /v1/providers',
+        query: { type: 'VET', district: 'Colombo', town: 'Maharagama', cursor: nextCursor! },
+      }),
+    );
+    expect((otherTown as { statusCode: number }).statusCode).toBe(400);
+
     // Garbage cursor must be rejected with 400
     const tampered = await routes['GET /v1/providers'](
       makeEvent({
@@ -494,6 +576,57 @@ describe('Phase 5: Workspace Updates (Profile, Services, Policy)', () => {
       }),
     );
     expect((res409 as { statusCode: number }).statusCode).toBe(409);
+  });
+
+  it('rejects a slotDurationMinutes change that existing 30-min services do not fit with 400', async () => {
+    const { deps, send } = makeDeps(async (cmd) => {
+      if (cmd instanceof QueryCommand) return { Items: [BASE_PROVIDER] };
+      if (cmd instanceof GetCommand) return { Item: BASE_PROVIDER };
+      return {};
+    });
+    const res = await createProviderRoutes(deps)['PUT /v1/provider/me/profile'](
+      makeEvent({
+        routeKey: 'PUT /v1/provider/me/profile',
+        userId: BASE_PROVIDER.userId,
+        groups: ['VET'],
+        body: { slotDurationMinutes: 60 },
+      }),
+    );
+    expect((res as { statusCode: number }).statusCode).toBe(400);
+    expect(send.mock.calls.some(([c]) => c instanceof UpdateCommand)).toBe(false);
+  });
+
+  it('preserves existing SVC_ ids and generates SVC_<ULID> for new services', async () => {
+    const { deps, send } = makeDeps(async (cmd) => {
+      if (cmd instanceof QueryCommand) return { Items: [BASE_PROVIDER] };
+      if (cmd instanceof GetCommand) return { Item: BASE_PROVIDER };
+      if (cmd instanceof UpdateCommand) {
+        const services = Object.values(cmd.input.ExpressionAttributeValues ?? {}).find(Array.isArray);
+        return { Attributes: { ...BASE_PROVIDER, services } };
+      }
+      return {};
+    });
+    const res = await createProviderRoutes(deps)['PUT /v1/provider/me/services'](
+      makeEvent({
+        routeKey: 'PUT /v1/provider/me/services',
+        userId: BASE_PROVIDER.userId,
+        groups: ['VET'],
+        body: {
+          services: [
+            { serviceId: 'SVC_ACTIVE_1', name: 'General Checkup', durationMin: 30, price: 2500, depositAmount: 500 },
+            { name: 'Grooming', durationMin: 60, price: 4000, depositAmount: 0 },
+          ],
+        },
+      }),
+    );
+    expect((res as { statusCode: number }).statusCode).toBe(200);
+
+    const updateCmd = send.mock.calls.find(([c]) => c instanceof UpdateCommand)?.[0] as UpdateCommand;
+    const saved = Object.values(updateCmd.input.ExpressionAttributeValues ?? {}).find(
+      Array.isArray,
+    ) as Array<{ serviceId: string }>;
+    expect(saved[0].serviceId).toBe('SVC_ACTIVE_1');
+    expect(saved[1].serviceId).toMatch(/^SVC_[0-9A-HJKMNP-TV-Z]{26}$/);
   });
 
   it('rejects misaligned service duration with 400 and updates policy cleanly', async () => {

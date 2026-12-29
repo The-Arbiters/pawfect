@@ -4,10 +4,26 @@ import {
   type HttpApi,
 } from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
+import type { ITable } from 'aws-cdk-lib/aws-dynamodb';
 import {
   Function as LambdaFunction,
   type IFunction,
 } from 'aws-cdk-lib/aws-lambda';
+
+// Least privilege: no Scan, no DeleteItem. Table grants also cover /index/*.
+export function grantProvidersApi(
+  tables: { tenantsTable: ITable; providersTable: ITable },
+  fn: IFunction,
+): void {
+  tables.tenantsTable.grant(fn, 'dynamodb:PutItem', 'dynamodb:UpdateItem');
+  tables.providersTable.grant(
+    fn,
+    'dynamodb:GetItem',
+    'dynamodb:Query',
+    'dynamodb:PutItem',
+    'dynamodb:UpdateItem',
+  );
+}
 
 export function attachProviderRoutes(httpApi: HttpApi, fn: IFunction): void {
   // Imported by ARN so the function stack never depends back on the API stack.
