@@ -4,6 +4,7 @@ import { data } from './data/resource';
 import { storage, productImages } from './storage/resource';
 import { healthFn } from './booking/functions/health/resource';
 import { meFn } from './booking/functions/me/resource';
+import { placeOrder } from './functions/placeOrder/resource';
 import { ApiStack } from './api/stack';
 import { createBookingTables } from './booking/tables';
 import { registerGovernanceBackend } from './governance/governanceBackend';
@@ -13,6 +14,7 @@ const backend = defineBackend({
   auth,
   data,
   storage,
+  placeOrder,
   productImages,
   healthFn,
   meFn,
@@ -61,3 +63,16 @@ backend.addOutput({
     appointmentsTableName: bookingTables.appointmentsTable.tableName,
   },
 });
+
+const tables = backend.data.resources.tables;
+const placeOrderLambda = backend.placeOrder.resources.lambda;
+
+backend.placeOrder.addEnvironment('CART_ITEM_TABLE', tables['CartItem'].tableName);
+backend.placeOrder.addEnvironment('PRODUCT_TABLE', tables['Product'].tableName);
+backend.placeOrder.addEnvironment('ORDER_TABLE', tables['Order'].tableName);
+backend.placeOrder.addEnvironment('ORDER_ITEM_TABLE', tables['OrderItem'].tableName);
+
+tables['CartItem'].grantReadWriteData(placeOrderLambda);
+tables['Product'].grantReadWriteData(placeOrderLambda);
+tables['Order'].grantWriteData(placeOrderLambda);
+tables['OrderItem'].grantWriteData(placeOrderLambda);
