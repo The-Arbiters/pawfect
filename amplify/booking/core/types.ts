@@ -11,6 +11,16 @@ export const PROVIDER_STATUSES = [
 ] as const;
 export type ProviderStatus = (typeof PROVIDER_STATUSES)[number];
 
+export const TENANT_STATUSES = [
+  'PENDING_APPROVAL',
+  'ACTIVE',
+  'SUSPENDED',
+] as const;
+export type TenantStatus = (typeof TENANT_STATUSES)[number];
+
+export const ALLOWED_SLOT_DURATIONS = [15, 30, 45, 60, 120, 1440] as const;
+export type SlotDurationMinutes = (typeof ALLOWED_SLOT_DURATIONS)[number];
+
 export const SLOT_STATUSES = ['OPEN', 'HELD', 'BOOKED', 'BLOCKED'] as const;
 export type SlotStatus = (typeof SLOT_STATUSES)[number];
 
@@ -28,6 +38,29 @@ export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number];
 
 export const DAYS_OF_WEEK = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] as const;
 export type DayOfWeek = (typeof DAYS_OF_WEEK)[number];
+
+export interface ProviderService {
+  serviceId: string;
+  name: string;
+  description?: string;
+  durationMin: number;
+  price: number;
+  depositAmount: number;
+  autoConfirm: boolean;
+  isActive: boolean;
+}
+
+export interface BookingPolicy {
+  cancelCutoffHours: number;
+  bookingWindowDays: number;
+  slotCapacity: number;
+}
+
+export const DEFAULT_BOOKING_POLICY: BookingPolicy = {
+  cancelCutoffHours: 24,
+  bookingWindowDays: 30,
+  slotCapacity: 1,
+};
 
 /**
  * Trusted server-side context passed to every Lambda handler and repository.
@@ -49,7 +82,7 @@ export interface TenantRecord {
   tenantId: string; // PK: TEN_<ulid>
   name: string;
   ownerUserId: string;
-  status: 'ACTIVE' | 'SUSPENDED';
+  status: TenantStatus;
   createdAt: string;
   updatedAt: string;
 }
@@ -64,6 +97,11 @@ export interface ProviderRecord {
   district: string;
   town: string;
   slotDurationMinutes: number;
+  bio?: string;
+  phone?: string;
+  address?: string;
+  services?: ProviderService[];
+  bookingPolicy?: BookingPolicy;
   // Sparse GSI-Discovery keys — present ONLY while status === 'APPROVED'
   gsiDiscPK?: string; // <PROVIDER_TYPE>#<UPPERCASE_DISTRICT>
   gsiDiscSK?: string; // <UPPERCASE_TOWN>#<providerId>
@@ -81,6 +119,11 @@ export type PublicProviderRecord = Pick<
   | 'district'
   | 'town'
   | 'slotDurationMinutes'
+  | 'bio'
+  | 'phone'
+  | 'address'
+  | 'services'
+  | 'bookingPolicy'
   | 'createdAt'
   | 'updatedAt'
 >;
