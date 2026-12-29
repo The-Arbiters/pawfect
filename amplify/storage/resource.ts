@@ -20,6 +20,7 @@ import { defineStorage } from '@aws-amplify/backend';
  */
 export const storage = defineStorage({
   name: 'pawfectStorage',
+  isDefault: true,
   access: (allow) => ({
     'credentials/{entity_id}/*': [
       allow.entity('identity').to(['read', 'write', 'delete']),
@@ -33,6 +34,31 @@ export const storage = defineStorage({
       allow.guest.to(['get']),
       allow.authenticated.to(['get']),
       allow.groups(['ADMIN']).to(['get', 'write']),
+    ],
+  }),
+});
+
+/**
+ * Private prescription photos bucket (Lambda-only).
+ * - No client-side read/write rules.
+ */
+export const prescriptionPhotos = defineStorage({
+  name: 'prescriptionPhotos',
+  access: () => ({}),
+});
+
+/**
+ * Public product images bucket.
+ * - Anyone (guests and signed-in users) can read `product-images/*`.
+ * - Signed-in sellers can upload, read, and delete inside their own folder.
+ */
+export const productImages = defineStorage({
+  name: 'productImages',
+  access: (allow) => ({
+    'product-images/{entity_id}/*': [
+      allow.guest.to(['read']),
+      allow.authenticated.to(['read']),
+      allow.entity('identity').to(['read', 'write', 'delete']),
     ],
   }),
 });
