@@ -6,10 +6,19 @@ import { storage, prescriptionPhotos, productImages } from './storage/resource';
 import { healthFn } from './booking/functions/health/resource';
 import { meFn } from './booking/functions/me/resource';
 import { providersApi } from './booking/functions/providers-api/resource';
+import { availabilityApi } from './booking/functions/availability-api/resource';
+import { slotGenerator } from './booking/functions/slot-generator/resource';
 import { placeOrder } from './functions/placeOrder/resource';
 import { ApiStack } from './api/stack';
 import { createBookingTables } from './booking/tables';
-import { attachProviderRoutes, grantProvidersApi } from './booking/routes';
+import {
+  attachAvailabilityRoutes,
+  attachProviderRoutes,
+  attachSlotGeneratorSchedule,
+  grantAvailabilityApi,
+  grantProvidersApi,
+  grantSlotGenerator,
+} from './booking/routes';
 import { TABLE_ENV } from './booking/core/constants';
 import { registerGovernanceBackend } from './governance/governanceBackend';
 import { ADMIN_ROLE_CLAIM, registerEducationBackend } from './engagement/functions/education/educationBackend';
@@ -25,6 +34,8 @@ const backend = defineBackend({
   healthFn,
   meFn,
   providersApi,
+  availabilityApi,
+  slotGenerator,
 });
 
 // Signed-in users take the IAM role of their Cognito group, but owner-scoped S3 rules
@@ -63,6 +74,18 @@ backend.providersApi.addEnvironment(
 );
 grantProvidersApi(bookingTables, providersLambda);
 attachProviderRoutes(httpApi, providersLambda);
+
+// Phase 6: Availability API & Daily Slot Generator
+for (const fn of [backend.availabilityApi, backend.slotGenerator]) {
+  fn.addEnvironment(TABLE_ENV.PROVIDERS, bookingTables.providersTable.tableName);
+  fn.addEnvironment(TABLE_ENV.SLOTS, bookingTables.slotsTable.tableName);
+}
+const availabilityLambda = backend.availabilityApi.resources.lambda;
+grantAvailabilityApi(bookingTables, availabilityLambda);
+attachAvailabilityRoutes(httpApi, availabilityLambda);
+const slotGeneratorLambda = backend.slotGenerator.resources.lambda;
+grantSlotGenerator(bookingTables, slotGeneratorLambda);
+attachSlotGeneratorSchedule(slotGeneratorLambda);
 
 // Education Hub: its own stack, table and Lambdas; routes attach to the shared API above.
 registerEducationBackend(backend, {

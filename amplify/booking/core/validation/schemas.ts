@@ -1,7 +1,15 @@
 import { z } from 'zod';
 import { ValidationError } from '../../../shared/errors';
 import {
+  DAY_MS,
+  isCalendarDate,
+  sriLankaDateBoundsUtc,
+} from '../availability/slotMath';
+import { toCanonicalIso } from '../time';
+import {
   ALLOWED_SLOT_DURATIONS,
+  AVAILABILITY_EXCEPTION_TYPES,
+  DAYS_OF_WEEK,
   PROVIDER_TYPES,
   type SlotDurationMinutes,
 } from '../types';
@@ -103,3 +111,106 @@ export function assertServicesAlignWithSlotDuration(
     );
   }
 }
+
+// --- Phase 6: Availability ---
+
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+// '24:00' is allowed as an end time only, so full-day windows and 1440-min slots are expressible.
+const HHMM_END = /^(([01]\d|2[0-3]):[0-5]\d|24:00)$/;
+export const MAX_WINDOWS_PER_DAY = 6;
+export const MAX_SLOT_QUERY_DAYS = 62;
+
+export const TimeWindowSchema = z
+  .object({
+    startTime: z.string().regex(HHMM, 'must be HH:mm (00:00–23:59)'),
+    endTime: z.string().regex(HHMM_END, 'must be HH:mm (00:00–24:00)'),
+  })
+  .refine((w) => w.startTime < w.endTime, {
+    path: ['endTime'],
+    message: 'must be after startTime',
+  });
+
+/** Windows within a day may touch (09:00–12:00, 12:00–13:00) but never overlap. */
+const windowsSchema = z
+  .array(TimeWindowSchema)
+  .max(MAX_WINDOWS_PER_DAY)
+  .refine((list) => {
+    const sorted = [...list].sort((a, b) => a.startTime.localeCompare(b.startTime));
+    return sorted.every((w, i) => i === 0 || w.startTime >= sorted[i - 1].endTime);
+  }, 'windows must not overlap');
+
+const calendarDate = z
+  .string()
+  .refine(isCalendarDate, 'must be a real calendar date (YYYY-MM-DD)');
+
+const DayRuleSchema = z
+  .object({
+    dayOfWeek: z.enum(DAYS_OF_WEEK),
+    isActive: z.boolean(),
+    windows: windowsSchema.default([]),
+  })
+  .superRefine((rule, ctx) => {
+    if (rule.isActive && rule.windows.length === 0) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['windows'], message: 'active days need at least one window' });
+    }
+    if (!rule.isActive && rule.windows.length > 0) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['windows'], message: 'inactive days must not have windows' });
+    }
+  });
+
+/** Replaces the full weekly template: days omitted from `rules` are stored as inactive. */
+export const PutRulesSchema = z.object({
+  rules: z
+    .array(DayRuleSchema)
+    .max(7)
+    .refine(
+      (list) => new Set(list.map((r) => r.dayOfWeek)).size === list.length,
+      'duplicate dayOfWeek',
+    ),
+});
+
+export const DateParamSchema = z.object({ date: calendarDate });
+
+export const PutExceptionSchema = z
+  .object({
+    date: calendarDate,
+    type: z.enum(AVAILABILITY_EXCEPTION_TYPES),
+    windows: windowsSchema.default([]),
+    reason: z.string().trim().max(200).optional(),
+  })
+  .superRefine((exc, ctx) => {
+    if (exc.type === 'CUSTOM_HOURS' && exc.windows.length === 0) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['windows'], message: 'CUSTOM_HOURS requires at least one window' });
+    }
+    if (exc.type === 'BLOCKED' && exc.windows.length > 0) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['windows'], message: 'BLOCKED must not have windows' });
+    }
+  });
+
+/** Accepts an ISO timestamp with offset/Z, or a Sri Lanka date (YYYY-MM-DD). */
+function slotBound(edge: 'from' | 'to') {
+  return z.string().max(40).transform((value, ctx) => {
+    if (isCalendarDate(value)) {
+      const bounds = sriLankaDateBoundsUtc(value, value);
+      return edge === 'from' ? bounds.fromIso : bounds.toIso;
+    }
+    try {
+      return toCanonicalIso(value, edge);
+    } catch {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'must be YYYY-MM-DD or ISO-8601 with offset' });
+      return z.NEVER;
+    }
+  });
+}
+
+export const PublicSlotsQuerySchema = z
+  .object({ from: slotBound('from'), to: slotBound('to') })
+  .refine((q) => q.from <= q.to, { path: ['to'], message: 'from must not be after to' })
+  .refine((q) => Date.parse(q.to) - Date.parse(q.from) <= MAX_SLOT_QUERY_DAYS * DAY_MS, {
+    path: ['to'],
+    message: `range must not exceed ${MAX_SLOT_QUERY_DAYS} days`,
+  })
+  .transform((q) => ({ fromIso: q.from, toIso: q.to }));
+
+// Same rules for the provider's own calendar view.
+export const ProviderSlotsQuerySchema = PublicSlotsQuerySchema;

@@ -128,16 +128,23 @@ export type PublicProviderRecord = Pick<
   | 'updatedAt'
 >;
 
+/** Sri Lanka wall-clock (UTC+05:30) window; endTime may be '24:00' (end of day). */
+export interface TimeWindow {
+  startTime: string; // HH:mm
+  endTime: string;   // HH:mm
+}
+
+export const AVAILABILITY_EXCEPTION_TYPES = ['BLOCKED', 'CUSTOM_HOURS'] as const;
+export type AvailabilityExceptionType = (typeof AVAILABILITY_EXCEPTION_TYPES)[number];
+
 export interface AvailabilityRuleRecord {
   pk: string; // PROV#<providerId>
   sk: string; // RULE#<MON..SUN>
   providerId: string;
   tenantId: string;
   dayOfWeek: DayOfWeek;
-  isOpen: boolean;
-  startTime: string; // HH:mm
-  endTime: string;   // HH:mm
-  slotDurationMinutes: number;
+  isActive: boolean;
+  windows: TimeWindow[]; // empty when !isActive
   updatedAt: string;
 }
 
@@ -146,12 +153,18 @@ export interface AvailabilityExceptionRecord {
   sk: string; // EXC#<YYYY-MM-DD>
   providerId: string;
   tenantId: string;
-  date: string; // YYYY-MM-DD
-  isClosed: boolean;
-  startTime?: string;
-  endTime?: string;
+  date: string; // YYYY-MM-DD (Sri Lanka date)
+  type: AvailabilityExceptionType;
+  windows: TimeWindow[]; // non-empty for CUSTOM_HOURS, empty for BLOCKED
   reason?: string;
   updatedAt: string;
+}
+
+export interface MaterializationResult {
+  created: number;
+  replaced: number;
+  deleted: number;
+  preserved: number;
 }
 
 export interface AvailabilitySlotRecord {
@@ -164,6 +177,15 @@ export interface AvailabilitySlotRecord {
   status: SlotStatus;
   appointmentId?: string;
   ttl: number; // Unix epoch seconds (auto-purged ~7 days after slot passes)
+}
+
+/** Fields safe to return to unauthenticated callers (explicit allow-list). */
+export interface PublicSlotRecord {
+  providerId: string;
+  startAt: string;
+  endAt: string;
+  status: SlotStatus;
+  durationMinutes: number;
 }
 
 export interface AppointmentRecord {

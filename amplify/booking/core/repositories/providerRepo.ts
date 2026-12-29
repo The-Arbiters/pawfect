@@ -265,7 +265,17 @@ export async function listByStatus(
       'Admin privileges are required to list providers by status',
     );
   }
+  return queryProvidersByStatus(status, deps);
+}
 
+/**
+ * System-only GSI-ByStatus query (no caller ctx), e.g. for the daily slot-generator.
+ * Never expose this directly to an HTTP route: use the admin-checked listByStatus.
+ */
+export async function queryProvidersByStatus(
+  status: ProviderStatus,
+  deps?: RepoDeps,
+): Promise<ProviderRecord[]> {
   const { docClient, tableName } = resolveRepoDeps(TABLE_ENV.PROVIDERS, deps);
   const providers: ProviderRecord[] = [];
   let startKey: Record<string, unknown> | undefined;
