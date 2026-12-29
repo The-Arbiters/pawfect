@@ -122,33 +122,25 @@ export async function listMyExceptions(
     const startKey = buildExceptionSk(range.fromDate ?? '0000-01-01');
     const endKey = buildExceptionSk(range.toDate ?? '9999-12-31');
 
-    const response = await docClient.send(
-      new QueryCommand({
-        TableName: tableName,
-        KeyConditionExpression: 'pk = :pk AND sk BETWEEN :from AND :to',
-        ExpressionAttributeValues: {
-          ':pk': pk,
-          ':from': startKey,
-          ':to': endKey,
-        },
-      }),
-    );
-
-    return (response.Items ?? []) as AvailabilityExceptionRecord[];
-  }
-
-  const response = await docClient.send(
-    new QueryCommand({
+    return queryAll<AvailabilityExceptionRecord>(docClient, {
       TableName: tableName,
-      KeyConditionExpression: 'pk = :pk AND begins_with(sk, :prefix)',
+      KeyConditionExpression: 'pk = :pk AND sk BETWEEN :from AND :to',
       ExpressionAttributeValues: {
         ':pk': pk,
-        ':prefix': KEY_PREFIX.EXCEPTION_SK,
+        ':from': startKey,
+        ':to': endKey,
       },
-    }),
-  );
+    });
+  }
 
-  return (response.Items ?? []) as AvailabilityExceptionRecord[];
+  return queryAll<AvailabilityExceptionRecord>(docClient, {
+    TableName: tableName,
+    KeyConditionExpression: 'pk = :pk AND begins_with(sk, :prefix)',
+    ExpressionAttributeValues: {
+      ':pk': pk,
+      ':prefix': KEY_PREFIX.EXCEPTION_SK,
+    },
+  });
 }
 
 /**
@@ -387,9 +379,14 @@ export async function materializeProviderSlots(
   ]);
 
   const nowIso = now.toISOString();
+  // Past slots are never created, replaced or deleted (TTL purges them)...
   const existing = stored.filter((slot) => slot.startAt > nowIso);
+  // ...but a booking already in progress must still block overlapping new slots.
+  const occupied = stored.filter(
+    (slot) => slot.status !== 'OPEN' && slot.startAt <= nowIso && slot.endAt > nowIso,
+  );
   const desired = generateDesiredSlots({ ...params, rules, exceptions, now });
-  const { toCreate, toReplace, toDelete, preserved } = diffSlots(desired, existing);
+  const { toCreate, toReplace, toDelete, preserved } = diffSlots(desired, existing, occupied);
 
   const created = await runInBatches(toCreate, WRITE_CONCURRENCY, (slot) =>
     sendConditional(
@@ -515,7 +512,26 @@ export async function putMyRules(
   return { rules, materialization };
 }
 
-/** Saves EXC#<date> and rematerializes only that Sri Lanka date. */
+const NO_CHANGES: MaterializationResult = { created: 0, replaced: 0, deleted: 0, preserved: 0 };
+
+/**
+ * Rematerializes a single Sri Lanka date, but only inside the provider's booking window:
+ * outside it the daily generator never reconciles, so slots there would never be cleaned up.
+ */
+function materializeDateIfInWindow(
+  ids: { providerId: string; tenantId: string },
+  provider: ProviderRecord,
+  date: string,
+  deps: SlotWriteDeps & { now: Date },
+): Promise<MaterializationResult> {
+  const { fromDate, toDate } = materializationWindow(provider, deps.now);
+  if (date < fromDate || date > toDate) {
+    return Promise.resolve({ ...NO_CHANGES });
+  }
+  return materializeProviderSlots(materializeParams(ids, provider, date, date), deps);
+}
+
+/** Saves EXC#<date> and rematerializes only that Sri Lanka date (if inside the booking window). */
 export async function putMyException(
   ctx: RequestContext,
   input: z.output<typeof PutExceptionSchema>,
@@ -539,14 +555,16 @@ export async function putMyException(
 
   await docClient.send(new PutCommand({ TableName: tableName, Item: exception }));
 
-  const materialization = await materializeProviderSlots(
-    materializeParams(ids, provider, input.date, input.date),
+  const materialization = await materializeDateIfInWindow(
+    ids,
+    provider,
+    input.date,
     { ...deps, docClient, tableName, now },
   );
   return { exception, materialization };
 }
 
-/** Deletes EXC#<date> (404 if absent) and rematerializes that date from the weekly rule. */
+/** Deletes EXC#<date> (404 if absent) and rematerializes that date from the weekly rule (if inside the booking window). */
 export async function deleteMyException(
   ctx: RequestContext,
   date: string,
@@ -555,6 +573,7 @@ export async function deleteMyException(
 ): Promise<{ deletedDate: string; materialization: MaterializationResult }> {
   const ids = requireApprovedProvider(ctx, provider);
   const { docClient, tableName } = resolveRepoDeps(TABLE_ENV.SLOTS, deps);
+  const now = deps?.now ?? new Date();
 
   const deletedNow = await sendConditional(
     docClient.send(new DeleteCommand({
@@ -567,9 +586,11 @@ export async function deleteMyException(
     throw new NotFoundError('Availability exception not found');
   }
 
-  const materialization = await materializeProviderSlots(
-    materializeParams(ids, provider, date, date),
-    { ...deps, docClient, tableName },
+  const materialization = await materializeDateIfInWindow(
+    ids,
+    provider,
+    date,
+    { ...deps, docClient, tableName, now },
   );
   return { deletedDate: date, materialization };
 }

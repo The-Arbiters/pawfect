@@ -139,9 +139,20 @@ const windowsSchema = z
     return sorted.every((w, i) => i === 0 || w.startTime >= sorted[i - 1].endTime);
   }, 'windows must not overlap');
 
+// Years outside this range are never valid bookings and overflow the date helpers.
+const MIN_YEAR = 2000;
+const MAX_YEAR = 2100;
+const inYearRange = (isoOrDate: string) => {
+  const year = Number(isoOrDate.slice(0, 4));
+  return year >= MIN_YEAR && year <= MAX_YEAR;
+};
+
 const calendarDate = z
   .string()
-  .refine(isCalendarDate, 'must be a real calendar date (YYYY-MM-DD)');
+  .refine(
+    (v) => isCalendarDate(v) && inYearRange(v),
+    `must be a real calendar date (YYYY-MM-DD) between ${MIN_YEAR} and ${MAX_YEAR}`,
+  );
 
 const DayRuleSchema = z
   .object({
@@ -190,16 +201,27 @@ export const PutExceptionSchema = z
 /** Accepts an ISO timestamp with offset/Z, or a Sri Lanka date (YYYY-MM-DD). */
 function slotBound(edge: 'from' | 'to') {
   return z.string().max(40).transform((value, ctx) => {
+    let iso: string | undefined;
     if (isCalendarDate(value)) {
-      const bounds = sriLankaDateBoundsUtc(value, value);
-      return edge === 'from' ? bounds.fromIso : bounds.toIso;
+      if (inYearRange(value)) {
+        const bounds = sriLankaDateBoundsUtc(value, value);
+        iso = edge === 'from' ? bounds.fromIso : bounds.toIso;
+      }
+    } else {
+      try {
+        iso = toCanonicalIso(value, edge);
+      } catch {
+        iso = undefined;
+      }
     }
-    try {
-      return toCanonicalIso(value, edge);
-    } catch {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'must be YYYY-MM-DD or ISO-8601 with offset' });
+    if (iso === undefined || !inYearRange(iso)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `must be YYYY-MM-DD or ISO-8601 with offset, between ${MIN_YEAR} and ${MAX_YEAR}`,
+      });
       return z.NEVER;
     }
+    return iso;
   });
 }
 

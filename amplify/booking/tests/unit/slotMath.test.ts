@@ -331,3 +331,52 @@ describe('Phase 6: availability schemas', () => {
     expect(PublicSlotsQuerySchema.safeParse({ from: '2026-12-01', to: '2027-01-31' }).success).toBe(true);
   });
 });
+
+describe('Audit fixes: H1 in-progress bookings, L2 invalid duration, M2 year bounds', () => {
+  it('H1: a BOOKED 09:00–10:00 slot in progress at 09:15 blocks 09:30 but not 10:00', () => {
+    const now = new Date('2026-12-28T03:45:00.000Z'); // 09:15 SLT
+    const desired = generate({
+      now,
+      rules: [rule('MON', [{ startTime: '09:00', endTime: '11:00' }])],
+    });
+    const inProgress = {
+      ...slot('2026-12-28T03:30:00.000Z', 'BOOKED'),
+      endAt: '2026-12-28T04:30:00.000Z',
+    };
+
+    const diff = diffSlots(desired, [], [inProgress]);
+
+    expect(diff.toCreate.map((s) => s.startAt)).toEqual([
+      '2026-12-28T04:30:00.000Z', // 10:00 SLT, adjacent to the booking's end
+      '2026-12-28T05:00:00.000Z',
+    ]);
+    expect(diff.preserved).toEqual([]); // in-progress slots only block, they are not counted
+  });
+
+  it('L2: throws instead of returning [] for a missing or invalid slotDurationMinutes', () => {
+    const rules = [rule('MON', [{ startTime: '09:00', endTime: '10:00' }])];
+    for (const bad of [0, -30, 22.5, Number.NaN, undefined as unknown as number]) {
+      expect(() => generate({ rules, slotDurationMinutes: bad })).toThrow(/Invalid slotDurationMinutes/);
+    }
+  });
+
+  it('M2: rejects years outside 2000–2100 with a validation issue instead of throwing', () => {
+    for (const date of ['9999-12-31', '1999-12-31', '2101-01-01']) {
+      expect(DateParamSchema.safeParse({ date }).success).toBe(false);
+      expect(PutExceptionSchema.safeParse({ date, type: 'BLOCKED' }).success).toBe(false);
+    }
+    for (const date of ['2000-01-01', '2100-12-31']) {
+      expect(DateParamSchema.safeParse({ date }).success).toBe(true);
+    }
+
+    for (const query of [
+      { from: '9999-12-31', to: '9999-12-31' },
+      { from: '9999-12-30T00:00:00Z', to: '9999-12-31T00:00:00Z' },
+      { from: '1999-12-31', to: '2000-01-01' },
+    ]) {
+      expect(() => PublicSlotsQuerySchema.safeParse(query)).not.toThrow();
+      expect(PublicSlotsQuerySchema.safeParse(query).success).toBe(false);
+    }
+    expect(PublicSlotsQuerySchema.safeParse({ from: '2100-12-01', to: '2100-12-31' }).success).toBe(true);
+  });
+});

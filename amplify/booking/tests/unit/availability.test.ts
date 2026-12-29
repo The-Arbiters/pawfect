@@ -369,3 +369,49 @@ describe('Phase 6: runSlotGenerator', () => {
     expect(JSON.stringify(errorLog.mock.calls)).not.toMatch(/Clinic|\+9477|user-PROV/);
   });
 });
+
+describe('Audit fixes: M2 year bounds at the HTTP layer, L2 generator isolation', () => {
+  it('M2: year-9999 dates return 400 VALIDATION_ERROR (never 500) on public and provider routes', async () => {
+    const db = makeDb([PROV_A]);
+    const routes = createAvailabilityRoutes(db.deps);
+
+    const publicRes = await routes['GET /v1/providers/{providerId}/slots'](
+      makeEvent({
+        routeKey: 'GET /v1/providers/{providerId}/slots',
+        params: { providerId: 'PROV_A' },
+        query: { from: '9999-12-31', to: '9999-12-31' },
+      }),
+    );
+    expect(status(publicRes)).toBe(400);
+    expect(body<{ error: { code: string } }>(publicRes).error.code).toBe('VALIDATION_ERROR');
+
+    const excRes = await routes['PUT /v1/provider/me/availability/exceptions'](
+      makeEvent({
+        routeKey: 'PUT /v1/provider/me/availability/exceptions',
+        ...asVetA,
+        body: { date: '9999-12-31', type: 'BLOCKED' },
+      }),
+    );
+    expect(status(excRes)).toBe(400);
+    expect(body<{ error: { code: string } }>(excRes).error.code).toBe('VALIDATION_ERROR');
+    expect(db.slotsCalls()).toHaveLength(0);
+  });
+
+  it('L2: a provider with invalid slotDurationMinutes fails alone and keeps its OPEN slots', async () => {
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const broken = { ...provider('PROV_Z'), slotDurationMinutes: 0 };
+    const db = makeDb(
+      [provider('PROV_A'), broken],
+      [monRule('PROV_A'), monRule('PROV_Z'), openSlot('PROV_Z', SLOT_0900)],
+    );
+
+    const summary = await runSlotGenerator(db.deps);
+
+    expect(summary).toMatchObject({ processed: 2, succeeded: 1, failed: 1, created: 2, deleted: 0 });
+    expect(db.slots.has(`PROV#PROV_Z|SLOT#${SLOT_0900}`)).toBe(true);
+    expect(errorLog.mock.calls[0][1]).toMatchObject({
+      providerId: 'PROV_Z',
+      message: expect.stringContaining('Invalid slotDurationMinutes'),
+    });
+  });
+});

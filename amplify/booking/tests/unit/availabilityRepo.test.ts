@@ -391,3 +391,107 @@ describe('Phase 6: access control and public DTO', () => {
     ]);
   });
 });
+
+describe('Audit fixes: H1 in-progress bookings, M1 window clamp, neighbour days, L1 paging', () => {
+  const MON_9_TO_11 = {
+    pk: 'PROV#PROV_A',
+    sk: 'RULE#MON',
+    dayOfWeek: 'MON',
+    isActive: true,
+    windows: [{ startTime: '09:00', endTime: '11:00' }],
+  };
+  const slotSks = (table: ReturnType<typeof makeTable>) =>
+    [...table.items.keys()].filter((sk) => sk.startsWith('SLOT#')).sort();
+  const slotWrites = (table: ReturnType<typeof makeTable>) => [
+    ...table.commands(PutCommand).filter((c) => String(c.input.Item?.sk).startsWith('SLOT#')),
+    ...table.commands(DeleteCommand).filter((c) => String(c.input.Key?.sk).startsWith('SLOT#')),
+  ];
+
+  it('H1: never creates 09:30 over a 09:00–10:00 booking in progress at 09:15, but creates 10:00', async () => {
+    const inProgress = { ...slot(SLOT_0900, 'BOOKED'), endAt: SLOT_1000 };
+    const table = makeTable([MON_9_TO_11, inProgress]);
+
+    const result = await slotRepo.materializeProviderSlots(
+      { providerId: 'PROV_A', tenantId: 'TEN_A', slotDurationMinutes: 30, fromDate: MON, toDate: MON },
+      { ...table.deps, now: new Date('2026-12-28T03:45:00.000Z') }, // 09:15 SLT
+    );
+
+    expect(result).toEqual({ created: 2, replaced: 0, deleted: 0, preserved: 0 });
+    expect(table.items.has(`SLOT#${SLOT_0930}`)).toBe(false);
+    expect(table.items.has(`SLOT#${SLOT_1000}`)).toBe(true);
+    expect(table.items.get(`SLOT#${SLOT_0900}`)).toMatchObject({ status: 'BOOKED', endAt: SLOT_1000 });
+  });
+
+  it('M1: putMyException past bookingWindowDays saves EXC# but writes no slots', async () => {
+    const table = makeTable([{ pk: 'PROV#PROV_A', sk: 'RULE#MON', ...MON_RULES.rules[0] }]);
+
+    // Window is [2026-12-28, 2026-12-30] (bookingWindowDays = 2).
+    const result = await slotRepo.putMyException(
+      CTX,
+      { date: '2026-12-31', type: 'CUSTOM_HOURS', windows: [{ startTime: '09:00', endTime: '10:00' }] },
+      PROVIDER,
+      table.deps,
+    );
+
+    expect(result.materialization).toEqual({ created: 0, replaced: 0, deleted: 0, preserved: 0 });
+    expect(table.items.get('EXC#2026-12-31')).toMatchObject({ type: 'CUSTOM_HOURS' });
+    expect(slotWrites(table)).toHaveLength(0);
+    expect(table.commands(QueryCommand)).toHaveLength(0);
+  });
+
+  it('M1: deleteMyException past bookingWindowDays deletes EXC# but writes no slots', async () => {
+    const table = makeTable([
+      { pk: 'PROV#PROV_A', sk: 'RULE#MON', ...MON_RULES.rules[0] },
+      { pk: 'PROV#PROV_A', sk: 'EXC#2027-01-04', date: '2027-01-04', type: 'BLOCKED', windows: [] },
+    ]);
+
+    const result = await slotRepo.deleteMyException(CTX, '2027-01-04', PROVIDER, table.deps);
+
+    expect(result).toEqual({
+      deletedDate: '2027-01-04',
+      materialization: { created: 0, replaced: 0, deleted: 0, preserved: 0 },
+    });
+    expect(table.items.has('EXC#2027-01-04')).toBe(false);
+    expect(slotWrites(table)).toHaveLength(0);
+  });
+
+  it('single-date rematerialization clears that SLT date (incl. 00:30) and leaves neighbouring days alone', async () => {
+    const MON_2330 = '2026-12-28T18:00:00.000Z'; // MON 23:30 SLT
+    const TUE_0030 = '2026-12-28T19:00:00.000Z'; // TUE 00:30 SLT (previous UTC day)
+    const WED_0000 = '2026-12-29T18:30:00.000Z'; // WED 00:00 SLT
+    const table = makeTable([slot(MON_2330), slot(TUE_0030), slot(WED_0000)]);
+
+    const result = await slotRepo.putMyException(
+      CTX,
+      { date: '2026-12-29', type: 'BLOCKED', windows: [] },
+      PROVIDER,
+      table.deps,
+    );
+
+    expect(result.materialization).toEqual({ created: 0, replaced: 0, deleted: 1, preserved: 0 });
+    expect(slotSks(table)).toEqual([`SLOT#${MON_2330}`, `SLOT#${WED_0000}`]);
+  });
+
+  it('L1: listMyExceptions follows LastEvaluatedKey', async () => {
+    const table = makeTable(
+      ['2026-12-28', '2026-12-29', '2026-12-30'].map((date) => ({
+        pk: 'PROV#PROV_A',
+        sk: `EXC#${date}`,
+        date,
+        type: 'BLOCKED',
+        windows: [],
+      })),
+      { pageSize: 1 },
+    );
+
+    const all = await slotRepo.listMyExceptions(CTX, undefined, table.deps);
+    const ranged = await slotRepo.listMyExceptions(
+      CTX,
+      { fromDate: '2026-12-29', toDate: '2026-12-30' },
+      table.deps,
+    );
+
+    expect(all.map((e) => e.date)).toEqual(['2026-12-28', '2026-12-29', '2026-12-30']);
+    expect(ranged.map((e) => e.date)).toEqual(['2026-12-29', '2026-12-30']);
+  });
+});

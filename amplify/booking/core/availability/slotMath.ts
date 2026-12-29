@@ -104,8 +104,11 @@ function windowsForDate(
 
 /** Desired OPEN slots for [fromDate, toDate]; exceptions override the weekly rule. */
 export function generateDesiredSlots(params: GenerateSlotsParams): AvailabilitySlotRecord[] {
+  // Fail closed: an empty desired set would make diffSlots delete every future OPEN slot.
+  if (!Number.isInteger(params.slotDurationMinutes) || params.slotDurationMinutes <= 0) {
+    throw new Error(`Invalid slotDurationMinutes: ${String(params.slotDurationMinutes)}`);
+  }
   const durationMs = params.slotDurationMinutes * 60_000;
-  if (!(durationMs > 0)) return [];
 
   const rulesByDay = new Map(params.rules.map((r) => [r.dayOfWeek, r]));
   const exceptionsByDate = new Map(params.exceptions.map((e) => [e.date, e]));
@@ -151,14 +154,18 @@ export interface SlotDiff {
 /**
  * Non-OPEN slots (HELD/BOOKED/BLOCKED) are never deleted or overwritten, and desired
  * slots overlapping one are dropped so a grid change can't publish an OPEN slot over a booking.
+ * `occupied` adds non-OPEN slots already in progress (started before now), which are not
+ * in `existing` but must still block overlapping new slots.
  */
 export function diffSlots(
   desired: AvailabilitySlotRecord[],
   existing: AvailabilitySlotRecord[],
+  occupied: AvailabilitySlotRecord[] = [],
 ): SlotDiff {
   const preserved = existing.filter((s) => s.status !== 'OPEN');
+  const blockers = [...preserved, ...occupied];
   const bookable = desired.filter(
-    (d) => !preserved.some((p) => d.startAt < p.endAt && p.startAt < d.endAt),
+    (d) => !blockers.some((p) => d.startAt < p.endAt && p.startAt < d.endAt),
   );
   const bookableBySk = new Map(bookable.map((s) => [s.sk, s]));
   const existingBySk = new Map(existing.map((s) => [s.sk, s]));
